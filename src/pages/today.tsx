@@ -1,0 +1,162 @@
+import { ArrowDownRight, ArrowRight, CalendarDays, Check, ChevronRight, Dumbbell, HeartPulse, Layers3, Mountain, Play, TrendingUp } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { ChallengeIcon } from '@/components/challenge-icon'
+import { Button } from '@/components/ui/button'
+import type { Data } from '@/data/database'
+import { dateKey, fromDateKey, loads, units } from '@/data/format'
+import type { Plan, PlanSnapshot, Session, WalkTarget } from '@/data/schema'
+import { resolvePlan, resolveWalk } from '@/data/selectors'
+import { orderedChallenges } from './challenges'
+
+const weekdays = ['一', '二', '三', '四', '五', '六', '日']
+const dateLabel = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' })
+
+function WeekStrip({ date, today, select }: { date: Date; today: string; select: (date: string) => void }) {
+  const offset = (date.getDay() + 6) % 7
+  return (
+    <div className="week-strip" aria-label="本周日期">
+      {weekdays.map((day, index) => {
+        const dayDate = new Date(date.getFullYear(), date.getMonth(), date.getDate() + index - offset)
+        const key = dateKey(dayDate)
+        return <button type="button" key={day} className="week-day" aria-current={key === today ? 'date' : undefined}
+          aria-pressed={offset === index} aria-label={dateLabel.format(dayDate)} onClick={() => select(key)}>
+          <span>{day}</span><strong>{dayDate.getDate()}</strong>
+        </button>
+      })}
+    </div>
+  )
+}
+
+type Count = { done: number; total: number; label?: string }
+function Progress({ strength, challenges, walk, title }: { strength: Count; challenges: Count; walk: Count; title: string }) {
+  const done = strength.done + challenges.done + walk.done
+  const total = strength.total + challenges.total + walk.total
+  const percent = total ? Math.round(done / total * 100) : 0
+  const metrics = [{ name: '正式训练', ...strength }, { name: '每日挑战', ...challenges }, { name: '坡度走', ...walk }]
+  return (
+    <section className="panel progress-panel" aria-labelledby="progress-title">
+      <div className="panel-top"><h2 id="progress-title">{title}</h2><span className="icon-well"><TrendingUp size={17} /></span></div>
+      <div className="progress-body">
+        <div className="progress-ring" style={{ '--progress': percent + '%' } as CSSProperties} role="img" aria-label={total ? '已完成 ' + percent + '%' : '无待完成任务'}>
+          <div className="progress-ring-label"><strong>{total ? <>{percent}<span>%</span></> : '—'}</strong><small>总完成度</small></div>
+        </div>
+        <div className="progress-legend">{metrics.map(({ name, done, total, label }) => <div key={name}><span><i />{name}</span><strong>{label ?? (total ? <>{done}<small> / {total}</small></> : '自由安排')}</strong></div>)}</div>
+      </div>
+      <div className="progress-caption"><span><span className="progress-dot" />{total ? <>已完成 <strong>{done}</strong> / {total} 项任务</> : '当天没有必做任务'}</span></div>
+    </section>
+  )
+}
+
+interface TodayProps {
+  date: string
+  today: string
+  data: Data
+  select: (key: string) => void
+  openPlan: (plan: Plan) => void
+  openSession: (id: string) => void
+  openChallenge: (id: string) => void
+  openWalk: (target?: WalkTarget) => void
+  editDay: () => void
+}
+
+export function Today({ date, today, data, select, openPlan, openSession, openChallenge, openWalk, editDay }: TodayProps) {
+  const day = data.days.find((item) => item.date === date)
+  const live = date === today
+  const historical = date < today
+  const dateSessions = data.sessions.filter((session) => session.localDate === date).sort((a, b) => b.startedAt - a.startedAt)
+  const draft = dateSessions.find(({ status }) => status !== 'completed')
+  const completed = dateSessions.filter(({ status }) => status === 'completed')
+  const mainSession = draft ?? completed[0]
+  const activeElsewhere = live && !draft ? data.sessions.find((item) => item.status !== 'completed') : undefined
+  const current = !historical ? resolvePlan(data, date) : undefined
+  const plan: PlanSnapshot | Plan | undefined = mainSession?.plan ?? day?.strengthPlan ?? current
+  const strengthOptional = !plan || plan.type === 'rest' || day?.strengthRest
+  const dateLogs = data.challengeLogs.filter(({ localDate }) => localDate === date)
+  const dateWalks = data.walks.filter(({ localDate }) => localDate === date)
+  const walkTarget = dateWalks[0]?.target ?? day?.walkTarget ?? (historical ? undefined : resolveWalk(data, plan))
+  const recovery = !plan || plan.type === 'rest'
+  const walkOptional = day?.walkRest || recovery || !walkTarget
+  const challengeRows = orderedChallenges(data.challenges).map((item) => {
+    const count = dateLogs.filter(({ challengeId }) => challengeId === item.id).length
+    const rested = day?.challengeRest?.includes(item.id)
+    const planned = historical ? 0 : item.plannedSets
+    return { item, count, rested, expected: !rested && (planned > 0 || count > 0), reached: count > 0 && (planned === 0 || count >= planned), planned }
+  })
+  const strength: Count = { done: Number(completed.length > 0), total: Number(completed.length > 0 || !strengthOptional),
+    label: draft ? '进行中' : completed.length ? '已完成' : day?.strengthRest || plan?.type === 'rest' ? '休息' : undefined }
+  const challenges: Count = {
+    done: challengeRows.filter(({ expected, reached }) => expected && reached).length,
+    total: challengeRows.filter(({ expected }) => expected).length,
+    label: dateLogs.length ? dateLogs.length + ' 组' : challengeRows.some(({ expected }) => expected) ? '待登记' : '自由安排',
+  }
+  const walk: Count = { done: Number(dateWalks.length > 0), total: Number(dateWalks.length > 0 || !walkOptional),
+    label: dateWalks.length ? '已登记' : day?.walkRest ? '休息' : undefined }
+  const overlaps = data.challenges.filter(({ load }) => plan?.loadAreas.includes(load))
+  const recordedDraftSets = draft ? data.sets.filter(({ sessionId, completedAt }) => sessionId === draft.id && completedAt !== undefined).length : 0
+
+  function showSession(session: Session) { openSession(session.id) }
+
+  return (
+    <div className="page-enter">
+      <div className="page-heading today-heading">
+        <div><div className="date-line"><CalendarDays size={15} />{dateLabel.format(fromDateKey(date)).replace('星期', ' · 星期')}</div>
+          <h1>{live ? '今日训练' : historical ? '训练日记' : '训练日程'}<span className="heading-period">.</span></h1></div>
+        <div className="day-tools">
+          <WeekStrip date={fromDateKey(date)} today={today} select={select} />
+          <div className="date-actions">
+            {!live && <button type="button" onClick={() => select(today)}>回到今天</button>}
+            <label className="date-input"><span>选择日期</span><input aria-label="选择日期" type="date" value={date} onChange={(event) => { if (event.target.value) select(event.target.value) }} /></label>
+            {!historical && <button type="button" onClick={editDay}>调整当日安排</button>}
+          </div>
+        </div>
+      </div>
+      {activeElsewhere && <div className="panel resume-banner"><span className="icon-well"><Play size={18} /></span><div><strong>{activeElsewhere.plan.name} · 未完成会话</strong><p>{activeElsewhere.localDate}</p></div>
+        <Button onClick={() => openSession(activeElsewhere.id)}>继续训练<ArrowRight size={16} /></Button></div>}
+      <div className="today-grid">
+        <section className="hero" aria-labelledby="hero-title">
+          <img className="hero-photo" src={import.meta.env.BASE_URL + 'strength-hero.webp'} alt="" width="1120" height="747" fetchPriority="high" />
+          <div className="hero-inner">
+            <div className="hero-kicker"><Dumbbell size={15} />{historical ? '正式训练记录' : '正式训练计划'}</div>
+            <div className="hero-title"><h2 id="hero-title">{plan?.name ?? (historical ? '暂无训练记录' : '自由安排')}</h2>{plan && <span>{plan.english}</span>}</div>
+            <p>{draft ? '已实际登记 ' + recordedDraftSets + ' 组' : day?.strengthRest ? '已跳过当日正式训练' : recovery ? '可休息、轻量活动或安排低强度有氧。' : plan?.loadAreas.length ? plan.loadAreas.map((area) => loads[area]).join(' · ') + '负荷' : '活动度与非力竭引体练习'}</p>
+            {!!plan?.exercises.length && <div className="hero-meta"><span><Layers3 size={15} />{plan.exercises.length} 个动作</span>{completed.length > 0 && <span><Check size={15} />{completed.length} 次已保存训练</span>}</div>}
+            {mainSession ? <Button className="hero-button" onClick={() => showSession(mainSession)}>{draft ? <Play size={15} /> : <Check size={15} />}{draft ? '继续训练' : '查看训练记录'}<ArrowRight size={17} /></Button>
+              : current && !historical && <Button className="hero-button" onClick={() => openPlan(current)}><Play size={15} />{live && current.type !== 'rest' && !day?.strengthRest ? '开始训练' : '查看当日安排'}<ArrowRight size={17} /></Button>}
+          </div>
+        </section>
+        <Progress strength={strength} challenges={challenges} walk={walk} title={live ? '今日进度' : '当日进度'} />
+      </div>
+      {dateSessions.length > 1 && <div className="panel additional-sessions"><strong>当日会话</strong>{dateSessions.map((session) => <Button key={session.id} variant="outline" size="small" onClick={() => showSession(session)}>{session.plan.name} · {session.status === 'completed' ? '已保存' : '未完成'}</Button>)}</div>}
+
+      <div className="today-grid lower-grid">
+        <section className="panel challenge-panel" aria-labelledby="daily-title">
+          <div className="panel-top"><div><h2 id="daily-title">每日挑战</h2><p>已登记 {dateLogs.length} 组{day?.challengeRest?.length ? ' · ' + day.challengeRest.length + ' 项主动休息' : ''}</p></div>
+            <Button asChild variant="ghost" size="small" className="text-action"><a href="#challenges">全部挑战 <ChevronRight size={16} /></a></Button></div>
+          <div className="daily-list">
+            {challengeRows.map(({ item, count, rested, reached, planned }) => <div className="challenge-row" key={item.id}>
+              <button type="button" className="challenge-link" onClick={() => openChallenge(item.id)} aria-label={'查看' + item.name + '详情'}>
+                <span className="task-icon"><ChallengeIcon id={item.id} /></span><span className="task-name"><strong>{item.name}</strong><small>{item.english}</small></span>
+                <span className="challenge-target">{historical ? '' : <><strong>{item.target}</strong> {units[item.unit]}</>}</span><ChevronRight size={14} className="challenge-arrow" />
+              </button>
+              <span className={'state-tag ' + (rested ? 'state-rest' : reached ? 'state-done' : '')}>{rested ? '休息' : planned ? count + '/' + planned + ' 组' : count ? count + ' 组' : '—'}</span>
+            </div>)}
+          </div>
+        </section>
+        <div className="today-stack">
+          <section className="panel walk-panel" aria-labelledby="walk-title">
+            <div className="panel-top"><div className="icon-heading"><span className="icon-well walk-icon"><Mountain size={19} /></span><div><h2 id="walk-title">坡度走</h2><p>{dateWalks.length ? '实际合计 ' + Math.round(dateWalks.reduce((sum, log) => sum + log.durationSeconds, 0) / 60 * 10) / 10 + ' 分钟' : recovery ? '可选轻量有氧' : '有氧计划'}</p></div></div>
+              <span className={'state-tag ' + (dateWalks.length ? 'state-done' : day?.walkRest ? 'state-rest' : '')}>{dateWalks.length ? dateWalks.length + ' 次已登记' : day?.walkRest ? '主动休息' : '待登记'}</span></div>
+            {walkTarget ? <div className="walk-metrics"><div><strong>{walkTarget.minutes}</strong><span>目标分钟</span></div><div><strong>{walkTarget.inclinePercent}<sup>%</sup></strong><span>目标坡度</span></div><div><strong>{walkTarget.speedKph}</strong><span>目标 km/h</span></div></div> :
+              <p className="empty-inline">此日期暂无记录。</p>}
+            {(live || dateWalks.length > 0 || day?.walkRest) && <Button variant="outline" onClick={() => openWalk(walkTarget)} className="walk-button">{dateWalks.length || !live || day?.walkRest ? '查看坡度走' : '登记坡度走'}<ArrowRight size={16} /></Button>}
+          </section>
+          <section className="panel recovery-panel" aria-labelledby="recovery-title">
+            <div className="icon-heading"><span className="icon-well recovery-icon"><HeartPulse size={19} /></span><div><h2 id="recovery-title">负荷与恢复</h2><p>{overlaps.length ? '有相近训练动作' : recovery ? '恢复安排' : '灵活安排'}</p></div></div>
+            <p>{overlaps.length ? overlaps.map(({ name }) => name).join('、') + '与当日正式计划负荷重叠，可维持目标、减量或休息。' : recovery ? '可把休息、轻量活动度或低强度有氧作为当日安排。' : '可按实际恢复情况安排今日挑战。'}</p>
+            <a className="recovery-link" href="#challenges">查看动作负荷<ArrowDownRight size={15} /></a>
+          </section>
+        </div>
+      </div>
+    </div>
+  )
+}
