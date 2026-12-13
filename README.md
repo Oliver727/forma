@@ -1,10 +1,12 @@
 # Forma
 
-Forma 是个人训练管理 PWA，提供今日、训练、挑战、趋势和设置。v0.4.0 优化桌面和移动端布局、训练登记、动作搜索与编辑面板。
+Forma 是个人训练管理 PWA，提供今日、训练、挑战、趋势和设置。v0.5.0 通过 GitHub Pages 发布，并在确认更新前等待本地训练草稿写入。
+
+[打开正式版 Forma](https://oliver727.github.io/forma/)
 
 ## 本地运行
 
-使用 Node.js 20.19 或更高的 20.x、22.13 或更高的 22.x，或 Node.js 24 以上。当前验证环境为 Node.js 26.13.0、npm 11.20.0。
+建议使用受支持的 Node.js LTS 版本。GitHub Actions 使用 Node.js 26 LTS，根据 `package-lock.json` 执行 `npm ci`。
 
 ```sh
 npm ci
@@ -20,7 +22,15 @@ npm run build
 npm run preview
 ```
 
-首次联网打开生产版并完成缓存后，可断网开始、继续和登记训练。安装入口在「设置 → 安装 Forma」。iPhone 可在 Safari 分享菜单中选择「添加到主屏幕」，Windows 11 和 Android 可从支持的浏览器安装。[Apple 使用手册](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios) · [MDN 浏览器安装说明](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Installing)
+## 安装与更新
+
+首次联网打开正式版后，在「设置 → 版本与更新」确认离线缓存就绪。之后可离线打开应用、开始或继续会话、登记记录及查看趋势。
+
+- **Windows 11** 用 Chrome 或 Edge 打开正式版，使用地址栏的安装图标，或在浏览器菜单中安装页面为应用。[Chrome 安装说明](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DDesktop)
+- **iPhone** 用 Safari 打开正式版，通过分享菜单选择「添加到主屏幕」。若显示「作为网页 App 打开」，开启后点「添加」。[Apple 安装说明](https://support.apple.com/zh-cn/guide/iphone/iphea86e5236/ios)
+- **Android** 用 Chrome 打开正式版，通过菜单选择「添加到主屏幕」或「安装应用」，再确认安装。[Chrome Android 安装说明](https://support.google.com/chrome/answer/9658361?co=GENIE.Platform%3DAndroid)
+
+有新版本时，应用会显示「更新应用」。也可联网进入「设置 → 版本与更新」检查并确认。进行中的会话可选择稍后更新，或确认先保存草稿再载入当前页。更新会清理过期的应用资源，训练记录仍保留在同一浏览器来源的 IndexedDB 中。检查受浏览器生命周期影响，在 iPhone 上建议从应用前台确认。
 
 ## 训练与记录
 
@@ -44,9 +54,11 @@ npm run preview
 
 `src/data/defaults.ts` 只提供初始配置，`database.ts` 负责版本化 Dexie 数据库，`records.ts` 管理写入，`backup.ts` 处理 JSON 校验与恢复。原型时代的数据表结构保留为 v1 声明，正式数据库为 v2。已有主题与旧版真实记录会迁移，初始化不会创建任何训练成绩。[Dexie 版本迁移文档](https://dexie.org/docs/Version/Version.upgrade())
 
-计划保存在 `plans` 表，力量会话和训练组分别记录，历史会话存有独立的计划与动作快照。挑战、进阶、有氧、每日安排和用户偏好各自持久化。源代码与构建产物可发布到 GitHub Pages，私人记录仅存于打开应用的浏览器。开发与生产预览端口属于不同浏览器来源，两个预览间可通过 JSON 迁移数据。
+计划保存在 `plans` 表，力量会话和训练组分别记录，历史会话存有独立的计划与动作快照。挑战、进阶、有氧、每日安排和用户偏好各自持久化。GitHub Pages 托管静态程序，训练记录留在浏览器的 IndexedDB 中。
 
-生产文件位于 `dist/`。Vite、清单和 Service Worker 都使用 `/forma/`，页面使用哈希导航。当前阶段仅在本地构建和预览。
+本地开发、生产预览和正式 HTTPS 地址属于不同的浏览器存储来源。迁移时，在原地址打开「设置 → 数据备份与恢复 → 导出 JSON 备份」。然后在正式版打开同一设置，选择备份文件并核对预览，确认覆盖正式版当前浏览器中的 Forma 数据。已有正式版记录时，可先导出一份正式版备份。导入后检查训练历史和未完成会话。
+
+生产文件位于 `dist/`。Vite、清单和 Service Worker 都使用 `/forma/`，页面链接使用哈希导航，例如 [正式版训练页](https://oliver727.github.io/forma/#training)。`main` 更新会启动 [Pages 部署工作流](https://github.com/Oliver727/forma/actions/workflows/deploy.yml)，也可在 Actions 页面手动运行。只有类型检查、Lint、单元测试、生产构建和浏览器回归全部成功后才会发布 `dist/`。
 
 默认导出命名的 `forma-*.json` 和 `forma-*.xlsx` 已列入 Git 忽略规则。历史更正会重新计算趋势，已确认的进阶决定保留为独立历史。
 
@@ -60,12 +72,13 @@ python -m pip install playwright openpyxl
 python tests/e2e.py
 python tests/analysis.py
 python tests/audit.py
+python tests/release.py
 python tests/visual.py <截图输出目录>
 ```
 
 测试使用隔离的浏览器配置和临时备份文件，覆盖会话恢复、逐组登记、挑战进阶、旧数据迁移、备份验证、断网和触屏视口。视觉测试覆盖 375×667、390×844、430×932、768×1024、1366×768、1920×1080 和 3840×2160，包含 3× 和 2× 高 DPI。可用 `FORMA_TEST_URL` 和 `FORMA_TEST_CHANNEL` 指定其他预览与 Chromium 浏览器渠道。
 
-要复验跨版本 PWA 更新，将 `FORMA_PREVIOUS_DIST` 指向 v0.3.1 生产构建目录并运行 `python tests/pwa-update.py`。若使用 v0.3.0，同时设置 `FORMA_PREVIOUS_VERSION=0.3.0`。脚本使用隔离的临时站点，验证更新前后 JSON 数据等值及离线重载。v0.3.1 功能审计见 [AUDIT.md](AUDIT.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)。
+要复验跨版本 PWA 更新，将 `FORMA_PREVIOUS_DIST` 指向 v0.4.0 生产构建目录并运行 `python tests/pwa-update.py`。脚本使用隔离的临时站点，验证更新前后 JSON 数据等值、未完成会话和离线重载。v0.3.1 功能审计见 [AUDIT.md](AUDIT.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 跨设备同步与物理移动设备安装验证留待后续阶段。
 

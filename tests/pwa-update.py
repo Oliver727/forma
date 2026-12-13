@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from e2e import CHANNEL, backup_dialog, download_backup, find_button, log_challenge, visit
+from e2e import CHANNEL, backup_dialog, download_backup, exercise, find_button, log_challenge, set_row, start, visit
 
 
 def update_test(previous: Path, previous_version: str):
@@ -50,11 +50,20 @@ def update_test(previous: Path, previous_version: str):
                 expect(page.get_by_text(previous_label, exact=True)).to_be_visible()
                 page.wait_for_function('navigator.serviceWorker.controller !== null')
                 log_challenge(page, 6)
+                page.goto(address + '#today')
+                start(page)
+                session_route = urlsplit(page.url).fragment
+                draft = set_row(exercise(page, '引体向上'), 1).get_by_label('实际次数', exact=True)
+                draft.fill('2')
                 old_dialog = backup_dialog(page)
                 before = download_backup(page, old_dialog, root / 'previous.json')
                 assert len(before['data']['challengeLogs']) == 1
+                assert before['data']['sessions'][0]['status'] == 'active'
+                assert next(row['reps'] for row in before['data']['sets'] if 'reps' in row) == 2
                 before_version = page.evaluate("async () => (await indexedDB.databases()).find(item => item.name === 'forma').version")
                 page.keyboard.press('Escape')
+                page.goto(address + '#' + session_route)
+                old_script = page.locator('script[type="module"][src]').get_attribute('src')
 
                 page.evaluate('window.beforeUpdateWorker = navigator.serviceWorker.controller')
                 active['directory'] = current
@@ -65,6 +74,9 @@ def update_test(previous: Path, previous_version: str):
                     # An old client can activate a worker without reloading its app shell.
                     page.reload()
                 expect(page.get_by_text(current_label, exact=True)).to_be_visible()
+                expect(draft).to_have_value('2')
+                assert urlsplit(page.url).fragment == session_route
+                assert not page.evaluate('async (path) => Boolean(await caches.match(path))', old_script)
                 after_version = page.evaluate("async () => (await indexedDB.databases()).find(item => item.name === 'forma').version")
                 assert before_version == after_version == 20
                 profile.set_offline(True)
@@ -81,6 +93,8 @@ def update_test(previous: Path, previous_version: str):
                 visit(page, address)
                 expect(page.get_by_text(current_label, exact=True)).to_be_visible()
                 page.wait_for_function('navigator.serviceWorker.controller !== null')
+                start(page)
+                draft = set_row(exercise(page, '引体向上'), 1).get_by_label('实际次数', exact=True)
                 next_bundle = root / 'next'
                 shutil.copytree(current, next_bundle)
                 with (next_bundle / 'sw.js').open('a', encoding='utf-8') as worker:
@@ -89,13 +103,23 @@ def update_test(previous: Path, previous_version: str):
                 active['directory'] = next_bundle
                 page.evaluate('async () => { const registration = await navigator.serviceWorker.ready; await registration.update() }')
                 find_button(page, '更新应用').click(timeout=25000)
+                update = page.get_by_role('dialog', name='版本与更新')
+                expect(update.get_by_text('新版本已就绪。训练仍在进行', exact=False)).to_be_visible()
+                find_button(update, '稍后更新').click()
+                assert page.evaluate('window.beforeUpdate') is True
+                expect(draft).to_be_visible()
+                draft.fill('1')
+                find_button(page, '更新应用').click()
+                find_button(update, '保存会话并更新').click()
                 page.wait_for_function('window.beforeUpdate === undefined')
                 expect(page.get_by_text(current_label, exact=True)).to_be_visible()
+                expect(draft).to_have_value('1')
+                expect(find_button(page, '暂停会话')).to_be_visible()
                 browser.close()
         finally:
             server.shutdown()
-    print(f'PASS actual v{previous_version} to v{current_version} upgrade preserves backup data and offline availability; client reloads on a subsequent service worker update')
+    print(f'PASS v{previous_version} to v{current_version} update preserves IndexedDB, unfinished session and offline data; subsequent update is deferred or confirmed during training')
 
 
 if __name__ == '__main__':
-    update_test(Path(os.environ['FORMA_PREVIOUS_DIST']).resolve(), os.getenv('FORMA_PREVIOUS_VERSION', '0.3.1'))
+    update_test(Path(os.environ['FORMA_PREVIOUS_DIST']).resolve(), os.getenv('FORMA_PREVIOUS_VERSION', '0.4.0'))

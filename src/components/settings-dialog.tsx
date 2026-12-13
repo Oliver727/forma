@@ -39,18 +39,31 @@ export function BackupDialog({ close }: { close: () => void }) {
   </Dialog>
 }
 
-export function SettingsInfo({ mode, installed, offlineReady, needRefresh, registrationFailed, update, close }: {
-  mode: 'install' | 'version'; installed: boolean; offlineReady: boolean; needRefresh: boolean; registrationFailed: boolean; update: () => void; close: () => void
+export function SettingsInfo({ mode, installed, offlineReady, needRefresh, registrationFailed, activeTraining, checkForUpdate, update, close }: {
+  mode: 'install' | 'version'; installed: boolean; offlineReady: boolean; needRefresh: boolean; registrationFailed: boolean
+  activeTraining: boolean; checkForUpdate: () => Promise<void>; update: () => Promise<void>; close: () => void
 }) {
+  const { pending, error, run } = useAction()
+  const [checked, setChecked] = useState(false)
   if (mode === 'install') return <Dialog title="安装 Forma" description={installed ? 'Forma 已通过浏览器安装或正在独立模式运行。' : '使用支持安装的浏览器打开正式构建版。'} close={close}>
     {!installed && <dl className="detail-list install-list"><div><dt>iPhone</dt><dd>Safari 分享菜单 → 添加到主屏幕 → 作为网页 App 打开。</dd></div>
       <div><dt>Android</dt><dd>Chrome 菜单 → 安装应用或添加到主屏幕。</dd></div><div><dt>Windows 11</dt><dd>从 Edge 或 Chrome 的地址栏或浏览器菜单安装。</dd></div></dl>}
   </Dialog>
   const status = import.meta.env.DEV ? '当前为开发预览。可在生产构建预览中使用离线缓存。' : offlineReady ? '离线缓存已就绪。'
     : registrationFailed ? '离线缓存准备失败，请重新载入。' : '正在准备离线缓存。'
-  return <Dialog title="版本与更新" description={'Forma v' + __APP_VERSION__ + ' · 个人训练管理'} close={close}
-    footer={needRefresh && <Button onClick={update}>应用更新</Button>}>
-    <p className="dialog-text">{needRefresh ? '新版本已就绪，可以重新载入。' : status}</p>
+  return <Dialog title="版本与更新" description={'Forma v' + __APP_VERSION__ + ' · 个人训练管理'} close={() => { if (!pending) close() }}
+    footer={needRefresh ? <>
+      <Button variant="outline" disabled={pending} onClick={close}>稍后更新</Button>
+      <Button disabled={pending} onClick={() => { void run(update) }}>{activeTraining ? '保存会话并更新' : '应用更新'}</Button>
+    </> : !import.meta.env.DEV && <Button variant="outline" disabled={pending} onClick={() => {
+      setChecked(false)
+      void run(async () => { await checkForUpdate(); setChecked(true) })
+    }}>检查更新</Button>}>
+    <p className="dialog-text" role="status">{needRefresh ? (pending ? '正在准备重新载入…' : activeTraining
+      ? '新版本已就绪。训练仍在进行，可稍后更新。确认后会先保存草稿，再重新打开当前页。'
+      : '新版本已就绪。确认后重新载入此页。') : status}</p>
+    {checked && !needRefresh && <p className="field-hint" role="status">已检查。下载完成后将在这里显示更新提示。</p>}
+    <FormError error={error} />
     <Field label="本地数据库" readOnly value="Dexie / IndexedDB · v2" />
   </Dialog>
 }

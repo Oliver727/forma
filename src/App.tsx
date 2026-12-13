@@ -9,6 +9,7 @@ import { PlanEditor } from '@/components/plan-editor'
 import { WalkDialog, WalkSettings } from '@/components/walk-dialog'
 import { dateKey } from '@/data/format'
 import { changeStopwatch, challengeTimerId } from '@/data/activity-timers'
+import { waitForLocalWrites } from '@/data/database'
 import { saveChallengeLog, startSession } from '@/data/records'
 import type { PlanSnapshot, WalkTarget } from '@/data/schema'
 import { resolvePlan, snapshot, walkDefaults } from '@/data/selectors'
@@ -120,11 +121,14 @@ export function App() {
         return <WalkSettings defaults={walkDefaults(data)} close={close} />
       case 'install':
       case 'version':
-        return <SettingsInfo mode={modal.type} {...pwa} update={() => { void pwa.updateServiceWorker() }} close={close} />
+        return <SettingsInfo mode={modal.type} {...pwa} activeTraining={active?.status === 'active'} update={async () => {
+          await waitForLocalWrites()
+          await pwa.updateServiceWorker()
+        }} close={close} />
     }
   }
 
-  return <Shell page={page} theme={theme} setTheme={setTheme} showUpdate={pwa.needRefresh} update={() => { void pwa.updateServiceWorker() }}>
+  return <Shell page={page} theme={theme} setTheme={setTheme} showUpdate={pwa.needRefresh} update={() => setModal({ type: 'version' })}>
     {error && <p role="alert" className="form-error">无法读取本地数据。{error}</p>}
     {!data && !error && <p className="muted" role="status">正在加载本地训练数据…</p>}
     {data && <>

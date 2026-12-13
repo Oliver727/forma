@@ -125,6 +125,11 @@ class FormaDatabase extends Dexie {
 
 export const db = new FormaDatabase()
 
+export async function waitForLocalWrites() {
+  // Opening an overlapping transaction waits for earlier writes, including draft sets.
+  await db.transaction('r', db.tables, () => db.preferences.get('theme'))
+}
+
 export async function readData() {
   return db.transaction('r', db.tables, async () => {
     const [preferences, movements, plans, sessions, sets, challenges, challengeLogs, progressions, walks, days] = await Promise.all([

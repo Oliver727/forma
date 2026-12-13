@@ -25,7 +25,7 @@ export default defineConfig({
       scope: base,
       manifest: {
         id: base,
-        name: 'Forma · 个人训练管理',
+        name: 'Forma',
         short_name: 'Forma',
         description: '个人力量训练、每日挑战与有氧计划。',
         lang: 'zh-CN',
