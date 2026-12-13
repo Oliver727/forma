@@ -1,9 +1,9 @@
-import { Archive, ChevronRight, Download, Dumbbell, HeartPulse, Info, Monitor, Moon, Mountain, Sun } from 'lucide-react'
+import { Archive, Check, ChevronRight, Download, Dumbbell, HeartPulse, Info, Monitor, Moon, Mountain, Sheet, Sun } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Theme } from '@/data/schema'
 import { themeLabels } from '@/lib/theme'
 
-export type SettingsAction = 'install' | 'version' | 'backup' | 'walk-defaults'
+export type SettingsAction = 'install' | 'version' | 'backup' | 'walk-defaults' | 'excel'
 const themeOptions = [{ id: 'light', icon: Sun }, { id: 'dark', icon: Moon }, { id: 'system', icon: Monitor }] as const
 
 function SettingRow({ icon: Icon, title, detail, action, href }: { icon: LucideIcon; title: string; detail: string; action?: () => void; href?: string }) {
@@ -28,7 +28,7 @@ export function Settings({ theme, setTheme, installed, open }: SettingsProps) {
           <div className="theme-options" role="group" aria-label="应用主题">
             {themeOptions.map(({ id, icon: Icon }) => (
               <button type="button" key={id} aria-pressed={theme === id} onClick={() => setTheme(id)}>
-                <span className={'theme-sample sample-' + id}><Icon size={22} /></span><span>{themeLabels[id]}</span>
+                <span className={'theme-sample sample-' + id}><Icon size={23} />{theme === id && <span className="theme-active" aria-hidden="true"><Check size={14} /></span>}</span><span>{themeLabels[id]}</span>
               </button>
             ))}
           </div>
@@ -42,7 +42,7 @@ export function Settings({ theme, setTheme, installed, open }: SettingsProps) {
         <section className="panel settings-panel">
           <div className="panel-top"><h2>数据管理</h2></div>
           <SettingRow icon={Archive} title="数据备份与恢复" detail="导出完整 JSON 或验证并恢复" action={() => open('backup')} />
-
+          <SettingRow icon={Sheet} title="导出 Excel" detail="按日期导出六张训练工作表" action={() => open('excel')} />
         </section>
         <section className="panel settings-panel">
           <div className="panel-top"><h2>应用</h2></div>

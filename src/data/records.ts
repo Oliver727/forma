@@ -1,5 +1,7 @@
 import { db } from './database'
-import { dateKey, remaining } from './format'
+import { dateKey, fromDateKey } from './format'
+import { challengeTimerId, consumeStopwatch, setTimerId, updateSessionStopwatches } from './activity-timers'
+import { countdown, remainingMilliseconds } from './timekeeping'
 import {
   challengeLogSchema, challengeSchema, daySchema, movementSchema, planSchema, preferenceSchema, strengthSetSchema, walkSchema,
   type Challenge, type ChallengeLog, type Day, type Movement, type Plan, type PlanSnapshot,
@@ -9,8 +11,14 @@ import { progressionOffer, snapshot } from './selectors'
 
 export const newId = () => crypto.randomUUID()
 
-async function writeDay(date: string, change: (current: Day) => Day) {
-  await db.days.put(daySchema.parse(change((await db.days.get(date)) ?? { date })))
+async function writeDay(date: string, change: (current: Day) => Day, capturePlan = false) {
+  const current = (await db.days.get(date)) ?? { date }
+  if (capturePlan && !current.strengthPlan) {
+    const plan = current.assignmentId ? await db.plans.get(current.assignmentId)
+      : (await db.plans.toArray()).find((item) => item.days.includes(fromDateKey(date).getDay()))
+    if (plan) current.strengthPlan = snapshot(plan, await db.movements.toArray())
+  }
+  await db.days.put(daySchema.parse(change(current)))
 }
 
 export function assignDay(date: string, assignmentId?: string) {
@@ -23,21 +31,21 @@ export function assignDay(date: string, assignmentId?: string) {
 export function restStrength(date: string, value: boolean, plan?: PlanSnapshot) {
   return db.transaction('rw', db.days, db.strengthSessions, async () => {
     if (value && await db.strengthSessions.where('localDate').equals(date).first()) throw new Error('此日期已有训练会话。可继续或查看当前训练。')
-    await writeDay(date, (day) => ({ ...day, strengthRest: value, strengthPlan: value ? plan : undefined }))
+    await writeDay(date, (day) => ({ ...day, strengthRest: value, strengthPlan: day.strengthPlan ?? (value ? plan : undefined) }))
   })
 }
 
 export function restWalk(date: string, value: boolean, walkTarget?: Walk['target']) {
-  return db.transaction('rw', db.days, async () => {
-    await writeDay(date, (day) => ({ ...day, walkRest: value, walkTarget: value ? walkTarget : undefined }))
+  return db.transaction('rw', db.days, db.plans, db.movements, async () => {
+    await writeDay(date, (day) => ({ ...day, walkRest: value, walkTarget: day.walkTarget ?? (value ? walkTarget : undefined) }), value && date === dateKey(new Date()))
   })
 }
 
 export function restChallenge(date: string, challengeId: string, value: boolean) {
-  return db.transaction('rw', db.days, async () => {
+  return db.transaction('rw', db.days, db.plans, db.movements, async () => {
     await writeDay(date, (day) => ({
       ...day, challengeRest: [...new Set((day.challengeRest ?? []).filter((id) => id !== challengeId).concat(value ? [challengeId] : []))],
-    }))
+    }), value && date === dateKey(new Date()))
   })
 }
 
@@ -82,30 +90,36 @@ export function startSession(planId: string, date: string) {
     }
     await db.strengthSessions.add(session)
     await db.strengthSets.bulkAdd(plannedSets(session))
-    await writeDay(date, (day) => ({ ...day, strengthRest: false, strengthPlan: day.strengthPlan ?? frozen }))
+    await writeDay(date, (day) => ({ ...day, strengthRest: false, strengthPlan: day.strengthPlan ?? frozen }), true)
     return session.id
   })
 }
 
 export function sessionSeconds(session: Session, now = Date.now()) {
-  return Math.floor(session.elapsedSeconds + (session.runningSince === undefined ? 0 : Math.max(0, now - session.runningSince) / 1000))
+  return Math.floor(sessionElapsed(session, now))
 }
 
-function changeSession(id: string, change: (session: Session, now: number) => Session) {
-  return db.transaction('rw', db.strengthSessions, async () => {
+function sessionElapsed(session: Session, now: number) {
+  return session.elapsedSeconds + (session.runningSince === undefined ? 0 : Math.max(0, now - session.runningSince) / 1000)
+}
+
+function changeSession(id: string, change: (session: Session, now: number) => Session | Promise<Session>) {
+  const now = Date.now()
+  return db.transaction('rw', db.strengthSessions, db.strengthSets, db.preferences, async () => {
     const session = await db.strengthSessions.get(id)
     if (!session) throw new Error('找不到这次训练。')
-    const now = Date.now()
-    await db.strengthSessions.put({ ...change(session, now), updatedAt: now })
+    await db.strengthSessions.put({ ...await change(session, now), updatedAt: now })
   })
 }
 
 export function toggleSession(id: string) {
-  return changeSession(id, (session, now) => {
+  return changeSession(id, async (session, now) => {
     if (session.status === 'completed') return session
     if (session.status === 'paused') return { ...session, status: 'active', runningSince: now }
-    const rest = session.rest ? { remaining: remaining(session.rest, now) } : null
-    return { ...session, status: 'paused', elapsedSeconds: sessionSeconds(session, now), runningSince: undefined, rest }
+    const rest = session.rest ? countdown(remainingMilliseconds(session.rest, now)) : null
+    const sets = await db.strengthSets.where('sessionId').equals(id).primaryKeys()
+    await updateSessionStopwatches(sets, 'freeze', now)
+    return { ...session, status: 'paused', elapsedSeconds: sessionElapsed(session, now), runningSince: undefined, rest }
   })
 }
 
@@ -114,20 +128,20 @@ export function setRest(id: string, action: 'pause' | 'resume' | 'skip' | 'set',
     if (session.status === 'completed') return session
     if (action === 'skip') return { ...session, rest: null }
     if (action === 'set') {
-      const rest = seconds ? { remaining: seconds, deadline: session.status === 'active' ? now + seconds * 1000 : undefined } : null
+      const rest = seconds ? countdown(seconds * 1000, session.status === 'active' ? now + seconds * 1000 : undefined) : null
       return { ...session, rest, restDefault: seconds }
     }
-    const time = session.rest ? remaining(session.rest, now) : 0
+    const time = session.rest ? remainingMilliseconds(session.rest, now) : 0
     if (!time) return { ...session, rest: null }
-    const deadline = action === 'resume' && session.status === 'active' ? now + time * 1000 : undefined
-    return { ...session, rest: { remaining: time, deadline } }
+    const deadline = action === 'resume' && session.status === 'active' ? now + time : undefined
+    return { ...session, rest: countdown(time, deadline) }
   })
 }
 
 type SetValues = Pick<StrengthSet, 'reps' | 'seconds' | 'weightKg' | 'rir' | 'note'>
 
-export async function saveSet(id: string, values: Partial<SetValues>, action: 'draft' | 'complete' | 'correct') {
-  return db.transaction('rw', db.strengthSessions, db.strengthSets, async () => {
+export async function saveSet(id: string, values: Partial<SetValues>, action: 'draft' | 'complete' | 'correct', useStopwatch = false) {
+  return db.transaction('rw', db.strengthSessions, db.strengthSets, db.preferences, async () => {
     const set = await db.strengthSets.get(id)
     const session = set && await db.strengthSessions.get(set.sessionId)
     if (!set || !session) throw new Error('找不到这一组训练。')
@@ -135,12 +149,14 @@ export async function saveSet(id: string, values: Partial<SetValues>, action: 'd
     if (action === 'complete' && (session.status !== 'active' || set.completedAt !== undefined)) throw new Error('请先恢复训练，或修改已经完成的组。')
     if (action === 'correct' && set.completedAt === undefined) throw new Error('请选择已完成的组进行修改。')
     const now = Date.now()
-    const next = strengthSetSchema.parse({ ...set, ...values, completedAt: action === 'complete' ? now : set.completedAt })
+    const timed = action === 'complete' ? await consumeStopwatch(setTimerId(id), now) : undefined
+    const timing = useStopwatch && timed !== undefined ? { seconds: timed } : {}
+    const next = strengthSetSchema.parse({ ...set, ...values, ...timing, completedAt: action === 'complete' ? now : set.completedAt })
     await db.strengthSets.put(next)
     if (action === 'complete') {
       const exercise = session.plan.exercises.find((item) => item.exercise.id === set.exerciseId)?.exercise
       const duration = session.restDefault ?? exercise?.restSeconds ?? 90
-      await db.strengthSessions.put({ ...session, updatedAt: now, rest: duration ? { remaining: duration, deadline: now + duration * 1000 } : null })
+      await db.strengthSessions.put({ ...session, updatedAt: now, rest: duration ? countdown(duration * 1000, now + duration * 1000) : null })
     }
   })
 }
@@ -159,7 +175,7 @@ export function addSet(sessionId: string, exerciseId: string) {
 }
 
 export function deleteSet(id: string) {
-  return db.transaction('rw', db.strengthSessions, db.strengthSets, async () => {
+  return db.transaction('rw', db.strengthSessions, db.strengthSets, db.preferences, async () => {
     const set = await db.strengthSets.get(id)
     if (!set) return
     const session = await db.strengthSessions.get(set.sessionId)
@@ -167,45 +183,82 @@ export function deleteSet(id: string) {
       const sets = await db.strengthSets.where('sessionId').equals(session.id).toArray()
       if (sets.filter((item) => item.completedAt !== undefined).length === 1) throw new Error('这是历史会话的最后一组。可在会话底部删除整次记录。')
     }
+    await consumeStopwatch(setTimerId(id), Date.now())
     await db.strengthSets.delete(id)
   })
 }
 
 export function finishSession(id: string) {
-  return db.transaction('rw', db.strengthSessions, db.strengthSets, async () => {
+  return db.transaction('rw', db.strengthSessions, db.strengthSets, db.preferences, async () => {
     const session = await db.strengthSessions.get(id)
     if (!session || session.status === 'completed') return
     const sets = await db.strengthSets.where('sessionId').equals(id).toArray()
     if (!sets.some((set) => set.completedAt !== undefined)) throw new Error('请先登记至少一组实际完成的训练。')
     const now = Date.now()
+    await updateSessionStopwatches(sets.map((set) => set.id), 'discard', now)
     await db.strengthSessions.put({
-      ...session, status: 'completed', elapsedSeconds: sessionSeconds(session, now), finishedAt: now, updatedAt: now, runningSince: undefined, rest: null,
+      ...session, status: 'completed', elapsedSeconds: sessionElapsed(session, now), finishedAt: now, updatedAt: now, runningSince: undefined, rest: null,
     })
   })
 }
 
 export function removeSession(id: string) {
-  return db.transaction('rw', db.strengthSessions, db.strengthSets, db.days, async () => {
+  return db.transaction('rw', db.strengthSessions, db.strengthSets, db.preferences, async () => {
     const session = await db.strengthSessions.get(id)
     if (!session) return
+    const sets = await db.strengthSets.where('sessionId').equals(id).primaryKeys()
+    await updateSessionStopwatches(sets, 'discard', Date.now())
     await db.strengthSets.where('sessionId').equals(id).delete()
     await db.strengthSessions.delete(id)
-    const entries = await db.strengthSessions.where('localDate').equals(session.localDate).toArray()
-    const day = await db.days.get(session.localDate)
-    if (day && !day.strengthRest) await writeDay(session.localDate, (current) => ({ ...current, strengthPlan: entries[0]?.plan }))
   })
 }
 
-export function saveChallengeLog(input: Omit<ChallengeLog, 'id' | 'at' | 'target' | 'unit' | 'value' | 'fatigue'> & {
-  value: number; fatigue: NonNullable<ChallengeLog['fatigue']>;
-}) {
-  return db.transaction('rw', db.challenges, db.challengeLogs, db.days, async () => {
+type ChallengeValues = Pick<ChallengeLog, 'right' | 'fatigue'> & { value: number }
+export type ChallengeReceipt = { id: string; wasResting: boolean }
+
+export function saveChallengeLog(input: ChallengeValues & Pick<ChallengeLog, 'challengeId' | 'localDate'>,
+  options: { id?: string; stopwatch?: boolean; quick?: boolean } = {}) {
+  const id = options.id ?? (options.quick ? 'quick-' : '') + newId()
+  const at = Date.now()
+  return db.transaction('rw', [db.challenges, db.challengeLogs, db.days, db.preferences, db.plans, db.movements], async () => {
+    if (await db.challengeLogs.get(id)) return
     const challenge = await db.challenges.get(input.challengeId)
     if (!challenge) throw new Error('找不到这项挑战。')
-    const at = Date.now()
     if (input.localDate !== dateKey(new Date(at))) throw new Error('日期已经切换，请在今日页面登记。')
-    await db.challengeLogs.add(challengeLogSchema.parse({ ...input, id: newId(), at, target: challenge.target, unit: challenge.unit }))
-    await writeDay(input.localDate, (day) => ({ ...day, challengeRest: day.challengeRest?.filter((id) => id !== challenge.id) }))
+    if (options.quick) {
+      const duplicate = await db.challengeLogs.where('challengeId').equals(challenge.id).and((log) =>
+        log.id.startsWith('quick-') && log.localDate === input.localDate && Math.abs(at - log.at) < 1000).first()
+      if (duplicate) return
+    }
+    const timed = challenge.unit === 'seconds' ? await consumeStopwatch(challengeTimerId(challenge.id), at) : undefined
+    const value = options.quick ? challenge.target : options.stopwatch && timed !== undefined ? timed : input.value
+    const right = options.quick && challenge.unit === 'sides' ? challenge.target : input.right
+    const previousDay = await db.days.get(input.localDate)
+    await db.challengeLogs.add(challengeLogSchema.parse({ ...input, id, at, value, right, target: challenge.target, unit: challenge.unit }))
+    await writeDay(input.localDate, (day) => ({ ...day, challengeRest: day.challengeRest?.filter((id) => id !== challenge.id) }), true)
+    return { id, wasResting: Boolean(previousDay?.challengeRest?.includes(challenge.id)) }
+  })
+}
+
+export function correctChallengeLog(id: string, values: ChallengeValues) {
+  return db.transaction('rw', db.challengeLogs, async () => {
+    const log = await db.challengeLogs.get(id)
+    if (!log) throw new Error('找不到这组挑战记录。')
+    await db.challengeLogs.put(challengeLogSchema.parse({ ...log, ...values }))
+  })
+}
+
+export function deleteChallengeLog(id: string, restoreRest = false) {
+  return db.transaction('rw', db.challengeLogs, db.progressions, db.days, async () => {
+    const log = await db.challengeLogs.get(id)
+    if (!log) return
+    const decisions = await db.progressions.where('challengeId').equals(log.challengeId).and((item) => item.evidenceId === id).toArray()
+    await db.progressions.bulkPut(decisions.map((item) => ({ ...item, evidenceId: undefined })))
+    await db.challengeLogs.delete(id)
+    if (restoreRest) {
+      const later = await db.challengeLogs.where('[challengeId+localDate]').equals([log.challengeId, log.localDate]).and((item) => item.at >= log.at).first()
+      if (!later) await writeDay(log.localDate, (day) => ({ ...day, challengeRest: [...new Set([...(day.challengeRest ?? []), log.challengeId])] }))
+    }
   })
 }
 
@@ -241,9 +294,11 @@ export const keepChallenge = (id: string, evidenceId: string) => decideProgressi
 
 export function saveWalk(input: Walk) {
   const walk = walkSchema.parse(input)
-  return db.transaction('rw', db.walkLogs, db.days, async () => {
+  return db.transaction('rw', db.walkLogs, db.days, db.plans, db.movements, async () => {
+    const existing = await db.walkLogs.get(walk.id)
+    if (!existing && walk.localDate !== dateKey(new Date())) throw new Error('日期已经切换，请在今日页面登记。')
     await db.walkLogs.put(walk)
-    await writeDay(walk.localDate, (day) => ({ ...day, walkRest: false, walkTarget: day.walkTarget ?? walk.target }))
+    if (!existing) await writeDay(walk.localDate, (day) => ({ ...day, walkRest: false, walkTarget: day.walkTarget ?? walk.target }), true)
   })
 }
 
@@ -252,8 +307,5 @@ export function removeWalk(id: string) {
     const walk = await db.walkLogs.get(id)
     if (!walk) return
     await db.walkLogs.delete(id)
-    const day = await db.days.get(walk.localDate)
-    const remaining = await db.walkLogs.where('localDate').equals(walk.localDate).first()
-    if (day && !day.walkRest) await writeDay(walk.localDate, (current) => ({ ...current, walkTarget: remaining?.target }))
   })
 }

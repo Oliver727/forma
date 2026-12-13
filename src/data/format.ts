@@ -1,4 +1,5 @@
 import type { Challenge, ChallengeLog, Exercise, Fatigue, LoadArea, Side, Timer, Unit } from './schema'
+import { remainingMilliseconds } from './timekeeping'
 
 export const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const
 export const loads: Record<LoadArea, string> = { upper: '上肢', lower: '下肢', core: '核心' }
@@ -52,5 +53,5 @@ export function stageLabel(item: Challenge) {
 }
 
 export function remaining(timer: Timer, now: number) {
-  return timer.deadline === undefined ? timer.remaining : Math.max(0, Math.ceil((timer.deadline - now) / 1000))
+  return Math.ceil(remainingMilliseconds(timer, now) / 1000)
 }

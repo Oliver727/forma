@@ -12,7 +12,13 @@ export const fatigueSchema = z.enum(['easy', 'moderate', 'hard'])
 export const loadSchema = z.enum(['upper', 'lower', 'core'])
 export const unitSchema = z.enum(['reps', 'seconds', 'sides'])
 export const sideSchema = z.enum(['both', 'left', 'right'])
-export const timerSchema = z.strictObject({ deadline: stamp.optional(), remaining: amount }).refine((timer) => timer.deadline === undefined || timer.remaining > 0)
+export const timerSchema = z.strictObject({ deadline: stamp.optional(), remaining: amount, remainingMs: stamp.optional() })
+  .refine((timer) => (timer.deadline === undefined || timer.remaining > 0) &&
+    (timer.remainingMs === undefined || Math.ceil(timer.remainingMs / 1000) === timer.remaining))
+
+export const stopwatchSchema = z.strictObject({
+  id: z.string().max(220).regex(/^(?:challenge|set):.+$/), elapsedMs: stamp, runningSince: stamp.optional(),
+})
 
 export const movementSchema = z.strictObject({
   id, name, english: name, difficulty: z.string().max(100),
@@ -99,6 +105,7 @@ export const preferenceSchema = z.discriminatedUnion('key', [
   z.strictObject({ key: z.literal('walkDefaults'), value: z.strictObject({
     standard: walkTargetSchema, lower: walkTargetSchema, recovery: walkTargetSchema,
   }) }),
+  z.strictObject({ key: z.literal('stopwatches'), value: z.array(stopwatchSchema).refine((items) => new Set(items.map(({ id }) => id)).size === items.length) }),
 ])
 
 export type Theme = z.infer<typeof themeSchema>
@@ -107,6 +114,7 @@ export type LoadArea = z.infer<typeof loadSchema>
 export type Unit = z.infer<typeof unitSchema>
 export type Side = z.infer<typeof sideSchema>
 export type Timer = z.infer<typeof timerSchema>
+export type Stopwatch = z.infer<typeof stopwatchSchema>
 export type Movement = z.infer<typeof movementSchema>
 export type Exercise = z.infer<typeof exerciseSchema>
 export type Plan = z.infer<typeof planSchema>

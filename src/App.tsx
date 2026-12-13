@@ -2,12 +2,15 @@ import { lazy, Suspense, useState } from 'react'
 import { Shell } from '@/components/shell'
 import { BackupDialog, SettingsInfo } from '@/components/settings-dialog'
 import { ChallengeDetail, ChallengeSettings } from '@/components/challenge-detail'
+import { HistoryCalendar } from '@/components/history-calendar'
+import { ExcelDialog } from '@/components/excel-dialog'
 import { PlanDetail, ScheduleDialog } from '@/components/plan-detail'
 import { PlanEditor } from '@/components/plan-editor'
 import { WalkDialog, WalkSettings } from '@/components/walk-dialog'
 import { dateKey } from '@/data/format'
-import { startSession } from '@/data/records'
-import type { WalkTarget } from '@/data/schema'
+import { changeStopwatch, challengeTimerId } from '@/data/activity-timers'
+import { saveChallengeLog, startSession } from '@/data/records'
+import type { PlanSnapshot, WalkTarget } from '@/data/schema'
 import { resolvePlan, snapshot, walkDefaults } from '@/data/selectors'
 import { useCurrentDate, useRoute, type Page } from '@/lib/navigation'
 import { usePwa } from '@/lib/pwa'
@@ -22,6 +25,7 @@ import { Training } from '@/pages/training'
 const Trends = lazy(() => import('@/pages/trends'))
 
 type Modal = { type: 'day'; date: string } | { type: 'walk'; date: string; target?: WalkTarget } |
+  { type: 'calendar' } | { type: 'snapshot'; plan: PlanSnapshot; date: string } |
   { type: 'plan'; id: string; date: string } | { type: 'edit-plan'; id: string } |
   { type: 'challenge'; id: string; date: string } | { type: 'challenge-settings'; id: string; reduce?: boolean } |
   { type: SettingsAction }
@@ -57,10 +61,26 @@ export function App() {
     } else setModal({ type })
   }
 
+  async function quickChallenge(id: string) {
+    const item = data?.challenges.find((item) => item.id === id)
+    if (!item) return
+    if (item.unit === 'seconds') {
+      await changeStopwatch(challengeTimerId(id), 'start')
+      setModal({ type: 'challenge', id, date: today })
+    } else {
+      const receipt = await saveChallengeLog({ challengeId: id, localDate: today, value: item.target }, { quick: true })
+      return receipt && { ...receipt, name: item.name }
+    }
+  }
+
   function renderModal() {
     if (!modal || !data) return null
     const close = () => setModal(null)
     switch (modal.type) {
+      case 'calendar':
+        return <HistoryCalendar date={date} today={today} data={data} select={(day) => setDate(day === today ? undefined : day)} close={close} />
+      case 'snapshot':
+        return <PlanDetail plan={modal.plan} date={modal.date} close={close} />
       case 'day':
         return <ScheduleDialog date={modal.date} assignment={data.days.find(({ date }) => date === modal.date)?.assignmentId} plans={data.plans} close={close} />
       case 'plan': {
@@ -94,26 +114,30 @@ export function App() {
       }
       case 'backup':
         return <BackupDialog close={close} />
+      case 'excel':
+        return <ExcelDialog data={data} today={today} close={close} />
       case 'walk-defaults':
         return <WalkSettings defaults={walkDefaults(data)} close={close} />
       case 'install':
       case 'version':
-        return <SettingsInfo mode={modal.type} {...pwa} update={() => { void pwa.updateServiceWorker(true) }} close={close} />
+        return <SettingsInfo mode={modal.type} {...pwa} update={() => { void pwa.updateServiceWorker() }} close={close} />
     }
   }
 
-  return <Shell page={page} theme={theme} setTheme={setTheme} showUpdate={pwa.needRefresh} update={() => { void pwa.updateServiceWorker(true) }}>
+  return <Shell page={page} theme={theme} setTheme={setTheme} showUpdate={pwa.needRefresh} update={() => { void pwa.updateServiceWorker() }}>
     {error && <p role="alert" className="form-error">无法读取本地数据。{error}</p>}
     {!data && !error && <p className="muted" role="status">正在加载本地训练数据…</p>}
     {data && <>
       {page === 'today' && <Today data={data} date={date} today={today} select={(day) => setDate(day === today ? undefined : day)}
         openPlan={(plan) => setModal({ type: 'plan', id: plan.id, date })} openSession={(id) => openSession(id, 'today')}
-        openChallenge={(id) => setModal({ type: 'challenge', id, date })} openWalk={(target) => setModal({ type: 'walk', date, target })} editDay={() => setModal({ type: 'day', date })} />}
+        openChallenge={(id) => setModal({ type: 'challenge', id, date })} openWalk={(target) => setModal({ type: 'walk', date, target })} editDay={() => setModal({ type: 'day', date })}
+        openCalendar={() => setModal({ type: 'calendar' })} openSnapshot={(plan) => setModal({ type: 'snapshot', plan, date })} quickChallenge={quickChallenge} />}
       {page === 'training' && (session ? <SessionPage key={session.id} session={session} data={data} editPlan={() => setModal({ type: 'edit-plan', id: session.planId })}
         back={() => { const origin = openRecord?.id === session.id ? openRecord.origin : 'training'; setRecord(undefined); go(origin) }} /> :
-        <Training plans={data.plans} todayPlanId={todayPlan?.id} active={active} openSession={(id) => openSession(id, 'training')}
+        <Training data={data} today={today} todayPlanId={todayPlan?.id} active={active} openSession={(id) => openSession(id, 'training')}
+          start={async (plan) => openSession(await startSession(plan.id, today), 'training')}
           openPlan={(plan) => setModal({ type: 'plan', id: plan.id, date: today })} editPlan={(plan) => setModal({ type: 'edit-plan', id: plan.id })} />)}
-      {page === 'challenges' && <Challenges date={today} data={data} plan={todayPlan} open={(id) => setModal({ type: 'challenge', id, date: today })} configure={(id) => setModal({ type: 'challenge-settings', id })} />}
+      {page === 'challenges' && <Challenges date={today} data={data} plan={todayPlan} quickChallenge={quickChallenge} open={(id) => setModal({ type: 'challenge', id, date: today })} configure={(id) => setModal({ type: 'challenge-settings', id })} />}
       {page === 'trends' && <Suspense fallback={<p className="muted" role="status">正在加载趋势…</p>}><Trends data={data} today={today}
         open={(id) => openSession(id, 'trends')} selectDay={(day) => { setDate(day === today ? undefined : day); go('today') }} /></Suspense>}
       {page === 'settings' && <Settings theme={theme} setTheme={setTheme} installed={pwa.installed} open={openSettings} />}

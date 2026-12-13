@@ -23,15 +23,15 @@ export function ScheduleDialog({ date, assignment, plans, close }: { date: strin
 }
 
 export function PlanDetail({ plan, date, canLog, rested, start, edit, close }: {
-  plan: PlanSnapshot; date: string; canLog: boolean; rested: boolean; start: () => Promise<unknown>; edit: () => void; close: () => void
+  plan: PlanSnapshot; date: string; canLog?: boolean; rested?: boolean; start?: () => Promise<unknown>; edit?: () => void; close: () => void
 }) {
   const { pending, error, run } = useAction()
   return <Dialog title={plan.name} description={plan.english + ' · ' + date} close={close}
-    footer={<><Button variant="ghost" onClick={edit}>编辑计划</Button>
+    footer={(edit || canLog) && <>{edit && <Button variant="ghost" onClick={edit}>编辑计划</Button>}
       {canLog && <Button variant="outline" disabled={pending} onClick={() => {
         void run(async () => { await restStrength(date, !rested, plan); close() })
       }}>{rested ? '取消训练休息' : '跳过正式训练'}</Button>}
-      {canLog && plan.exercises.length > 0 && <Button disabled={pending} onClick={() => { void run(start) }}>
+      {canLog && start && plan.exercises.length > 0 && <Button disabled={pending} onClick={() => { void run(start) }}>
         <Dumbbell size={17} />{plan.type === 'rest' ? '登记轻量活动' : '进入训练会话'}<ArrowRight size={17} />
       </Button>}</>}>
     {plan.type === 'rest' && <p className="callout"><Check size={17} />恢复日没有必做训练，可休息、轻量活动或自行安排低强度有氧。</p>}

@@ -1,10 +1,12 @@
-import { Check, Clock3, HeartPulse, Pause, Play, RotateCcw, Settings2 } from 'lucide-react'
+import { Check, Clock3, HeartPulse, Pause, Play, RotateCcw, Settings2, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { Data } from '@/data/database'
 import { challengeValue, clock, elapsedLabel, fatigueLabels, stageLabel, timeLabel, units } from '@/data/format'
-import { acceptProgression, keepChallenge, restChallenge, saveChallenge, saveChallengeLog } from '@/data/records'
-import type { Challenge, Fatigue } from '@/data/schema'
+import { changeStopwatch, challengeTimerId, timersFrom } from '@/data/activity-timers'
+import { acceptProgression, correctChallengeLog, deleteChallengeLog, keepChallenge, newId, restChallenge, saveChallenge, saveChallengeLog } from '@/data/records'
+import type { Challenge, ChallengeLog, Fatigue } from '@/data/schema'
 import { progressionOffer } from '@/data/selectors'
+import { elapsedSeconds } from '@/data/timekeeping'
 import { num, useAction } from '@/lib/forms'
 import { useClock } from '@/lib/training-data'
 import { Button } from './ui/button'
@@ -40,12 +42,16 @@ export function ChallengeSettings({ item, reduce, close }: { item: Challenge; re
 export function ChallengeDetail({ item, date, today, data, advise, close, configure }: {
   item: Challenge; date: string; today: boolean; data: Data; advise: boolean; close: () => void; configure: (reduce?: boolean) => void
 }) {
-  const [running, setRunning] = useState<number>()
-  const [tracked, setTracked] = useState(0)
-  const [duration, setDuration] = useState('')
+  const stopwatchId = challengeTimerId(item.id)
+  const timer = timersFrom(data.preferences).find(({ id }) => id === stopwatchId)
+  const [duration, setDuration] = useState<string>()
+  const [submissionId] = useState(newId)
+  const [editing, setEditing] = useState<ChallengeLog>()
+  const [deleting, setDeleting] = useState<ChallengeLog>()
   const { pending, error, run } = useAction()
-  const now = useClock(running !== undefined)
-  const secs = tracked + (running === undefined ? 0 : Math.max(0, Math.floor((now - running) / 1000)))
+  const running = timer?.runningSince !== undefined
+  const now = useClock(today && running)
+  const secs = elapsedSeconds(timer, now)
   const all = data.challengeLogs.filter(({ challengeId }) => challengeId === item.id).sort((a, b) => b.at - a.at)
   const logs = all.filter(({ localDate }) => localDate === date)
   const latest = all[0]
@@ -55,12 +61,36 @@ export function ChallengeDetail({ item, date, today, data, advise, close, config
   const rested = data.days.find((day) => day.date === date)?.challengeRest?.includes(item.id)
   const reason = { increase: '确认进阶', reduce: '主动减量', manual: '调整目标', maintain: '维持目标' }
 
-  function pause() {
-    if (running === undefined) { setRunning(Date.now()); return }
-    const count = tracked + Math.max(0, Math.floor((Date.now() - running) / 1000))
-    setTracked(count)
-    setDuration(String(count))
-    setRunning(undefined)
+  if (deleting) {
+    return <Dialog title="删除挑战记录？" description={date + ' · ' + challengeValue(deleting) + '。已确认的进阶决定会保留。'} close={() => setDeleting(undefined)}
+      footer={<><Button variant="outline" onClick={() => setDeleting(undefined)}>取消</Button><Button disabled={pending} onClick={() => {
+        void run(async () => { await deleteChallengeLog(deleting.id); setDeleting(undefined) })
+      }}>确认删除</Button></>}><FormError error={error} /></Dialog>
+  }
+
+  if (editing) {
+    return <Dialog title="修改挑战记录" description={item.name + ' · ' + date + ' · ' + timeLabel(editing.at)} close={() => setEditing(undefined)}
+      footer={<><Button variant="outline" onClick={() => setEditing(undefined)}>取消</Button><Button form="correct-challenge" type="submit" disabled={pending}>保存修改</Button></>}>
+      <form id="correct-challenge" className="record-form" onSubmit={(event) => {
+        event.preventDefault()
+        const form = new FormData(event.currentTarget)
+        void run(async () => {
+          await correctChallengeLog(editing.id, {
+            value: num(form, 'value'), right: editing.unit === 'sides' ? num(form, 'right') : undefined,
+            fatigue: (form.get('fatigue') || undefined) as Fatigue | undefined,
+          })
+          setEditing(undefined)
+        })
+      }}>
+        <div className="form-grid">
+          <Field label={editing.unit === 'seconds' ? '实际时长（秒）' : editing.unit === 'sides' ? '左侧实际次数' : '实际次数'}
+            type="number" name="value" min={editing.unit === 'sides' ? 0 : 1} max={86400} required defaultValue={editing.value ?? ''} />
+          {editing.unit === 'sides' && <Field label="右侧实际次数" type="number" name="right" min={0} max={86400} required defaultValue={editing.right} />}
+          <FatigueField initial={editing.fatigue ?? ''} />
+        </div>
+        <FormError error={error} />
+      </form>
+    </Dialog>
   }
 
   return <Dialog title={item.name} description={item.english + ' · ' + date} close={close}
@@ -84,19 +114,19 @@ export function ChallengeDetail({ item, date, today, data, advise, close, config
       {today && <form id="challenge-log" className="form-section" onSubmit={(event) => {
         event.preventDefault()
         const form = new FormData(event.currentTarget)
-        const value = item.unit === 'seconds' && running !== undefined ? tracked + Math.max(0, Math.floor((Date.now() - running) / 1000)) : num(form, 'value')
         void run(async () => {
-          await saveChallengeLog({ challengeId: item.id, localDate: date, value, right: item.unit === 'sides' ? num(form, 'right') : undefined, fatigue: String(form.get('fatigue')) as Fatigue })
+          await saveChallengeLog({ challengeId: item.id, localDate: date, value: num(form, 'value'), right: item.unit === 'sides' ? num(form, 'right') : undefined, fatigue: String(form.get('fatigue')) as Fatigue },
+            { id: submissionId, stopwatch: Boolean(item.unit === 'seconds' && timer && (running || duration === undefined)) })
           close()
         })
       }}>
         <h3>登记一组</h3>
-        {item.unit === 'seconds' && <div className="duration-timer"><Clock3 size={18} /><strong>{clock(secs)}</strong>
-          <Button type="button" size="small" variant="outline" onClick={pause}>{running === undefined ? <Play size={15} /> : <Pause size={15} />}{running === undefined ? '开始计时' : '停止并填入'}</Button>
-          <Button type="button" size="icon" variant="ghost" aria-label="清零计时" onClick={() => { setRunning(undefined); setTracked(0); setDuration('') }}><RotateCcw size={16} /></Button>
+        {item.unit === 'seconds' && <div className="duration-timer"><Clock3 size={18} /><strong aria-label="挑战已计时长">{clock(secs)}</strong>
+          <Button type="button" size="small" variant="outline" disabled={pending} onClick={() => { void run(async () => { await changeStopwatch(stopwatchId, 'toggle'); setDuration(undefined) }) }}>{running ? <Pause size={15} /> : <Play size={15} />}{running ? '停止并填入' : timer ? '继续计时' : '开始计时'}</Button>
+          <Button type="button" size="icon" variant="ghost" aria-label="清零计时" disabled={pending || !timer} onClick={() => { void run(async () => { await changeStopwatch(stopwatchId, 'reset'); setDuration(undefined) }) }}><RotateCcw size={16} /></Button>
         </div>}
         <div className="form-grid">
-          {item.unit === 'seconds' ? <Field label="实际时长（秒）" type="number" min={0} max={86400} name="value" required={running === undefined} value={duration} onChange={(event) => setDuration(event.target.value)} /> :
+          {item.unit === 'seconds' ? <Field label="实际时长（秒）" type="number" min={0} max={86400} name="value" required={!running} value={duration ?? (timer && !running ? String(secs) : '')} onChange={(event) => setDuration(event.target.value)} /> :
             <Field label={item.unit === 'sides' ? '左侧实际次数' : '实际次数'} type="number" min={item.unit === 'sides' ? 0 : 1} max={86400} name="value" required />}
           {item.unit === 'sides' && <Field label="右侧实际次数" type="number" min={0} max={86400} name="right" required />}
           <FatigueField />
@@ -104,7 +134,8 @@ export function ChallengeDetail({ item, date, today, data, advise, close, config
       </form>}
       <FormError error={error} />
       <div className="form-section"><h3>当日记录</h3>{!logs.length && <p className="field-hint">此日暂无训练组。</p>}
-        {logs.map((log) => <div className="mini-record" key={log.id}><span>{timeLabel(log.at)}</span><strong>{challengeValue(log)}</strong><span>{log.fatigue ? fatigueLabels[log.fatigue] : '疲劳未登记'}</span></div>)}</div>
+        {logs.map((log) => <div className="mini-record challenge-record" key={log.id}><span>{timeLabel(log.at)}</span><div><strong>{challengeValue(log)}</strong><p>{log.fatigue ? fatigueLabels[log.fatigue] : '疲劳未登记'}</p></div>
+          <Button variant="ghost" size="small" onClick={() => setEditing(log)}>修改</Button><Button variant="ghost" size="icon" aria-label="删除挑战记录" onClick={() => setDeleting(log)}><Trash2 size={16} /></Button></div>)}</div>
       {history.length > 0 && <details className="previous-score"><summary>进阶历史 · {history.length} 次</summary>
         {history.map((item) => <div className="mini-record" key={item.id}><span>{item.localDate}</span><strong>{item.from === item.to ? item.to : item.from + ' → ' + item.to}</strong><span>{reason[item.reason]}</span></div>)}</details>}
     </div>

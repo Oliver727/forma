@@ -21,9 +21,13 @@ export function useClock(active: boolean) {
     const update = () => setNow(Date.now())
     const timer = window.setInterval(update, active ? 1000 : 30000)
     document.addEventListener('visibilitychange', update)
+    window.addEventListener('pageshow', update)
+    window.addEventListener('focus', update)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('pageshow', update)
+      window.removeEventListener('focus', update)
     }
   }, [active])
   return now

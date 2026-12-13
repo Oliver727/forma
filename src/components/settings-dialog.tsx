@@ -48,7 +48,7 @@ export function SettingsInfo({ mode, installed, offlineReady, needRefresh, regis
   </Dialog>
   const status = import.meta.env.DEV ? '当前为开发预览。可在生产构建预览中使用离线缓存。' : offlineReady ? '离线缓存已就绪。'
     : registrationFailed ? '离线缓存准备失败，请重新载入。' : '正在准备离线缓存。'
-  return <Dialog title="版本与更新" description={'Forma v' + __APP_VERSION__ + ' · 真实训练管理'} close={close}
+  return <Dialog title="版本与更新" description={'Forma v' + __APP_VERSION__ + ' · 个人训练管理'} close={close}
     footer={needRefresh && <Button onClick={update}>应用更新</Button>}>
     <p className="dialog-text">{needRefresh ? '新版本已就绪，可以重新载入。' : status}</p>
     <Field label="本地数据库" readOnly value="Dexie / IndexedDB · v2" />

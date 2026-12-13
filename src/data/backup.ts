@@ -33,6 +33,12 @@ export function validateBackup(value: unknown): Backup {
   const challenges = new Set(data.challenges.map(({ id }) => id))
   const sessions = new Map(data.sessions.map((session) => [session.id, new Map(session.plan.exercises.map(({ exercise }) => [exercise.id, exercise]))]))
   const logs = new Map(data.challengeLogs.map((log) => [log.id, log.challengeId]))
+  const unfinishedSets = new Set(data.sets.filter((set) => set.completedAt === undefined).map(({ id }) => id))
+  const stopwatchPreferences = data.preferences.find((item) => item.key === 'stopwatches')
+  if (stopwatchPreferences?.key === 'stopwatches' && stopwatchPreferences.value.some(({ id }) =>
+    id.startsWith('challenge:') ? !challenges.has(id.slice(10)) : !unfinishedSets.has(id.slice(4)))) {
+    throw new Error('备份中有计时器缺少对应的挑战或未完成训练组。')
+  }
   const scheduledDays = data.plans.flatMap(({ days }) => days)
   const setSlots = new Set<string>()
 

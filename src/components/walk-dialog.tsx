@@ -41,6 +41,7 @@ export function WalkDialog({ date, today, entries, target, rested, close }: {
 }) {
   const [editing, setEditing] = useState<Walk | null | undefined>(today && !entries.length ? null : undefined)
   const [confirm, setConfirm] = useState<string>()
+  const [newWalkId] = useState(newId)
   const { pending, error, run } = useAction()
   const initial = editing ? { speedKph: editing.speedKph, inclinePercent: editing.inclinePercent, minutes: editing.durationSeconds / 60 } : target
   return <Dialog title="坡度走" description={date + (target ? ' · 计划 ' + target.minutes + ' 分钟 / ' + target.inclinePercent + '% / ' + target.speedKph + ' km/h' : '')} close={close}
@@ -65,7 +66,7 @@ export function WalkDialog({ date, today, entries, target, rested, close }: {
         const fatigue = String(form.get('fatigue')) as Fatigue | ''
         void run(async () => {
           await saveWalk({
-            id: editing?.id ?? newId(), localDate: date, at: editing?.at ?? Date.now(), target: plan,
+            id: editing?.id ?? newWalkId, localDate: date, at: editing?.at ?? Date.now(), target: plan,
             speedKph: actual.speedKph, inclinePercent: actual.inclinePercent, durationSeconds: Math.round(actual.minutes * 60),
             heartRate: optionalNum(form, 'heartRate'), fatigue: fatigue || undefined, note: text(form, 'note'),
           })

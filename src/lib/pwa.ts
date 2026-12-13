@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 
 interface InstallPromptEvent extends Event {
@@ -16,11 +16,31 @@ export function usePwa() {
   const [installed, setInstalled] = useState(isStandalone)
   const [controlled, setControlled] = useState(() => Boolean(navigator.serviceWorker?.controller))
   const [registrationFailed, setRegistrationFailed] = useState(false)
+  const applyPending = useRef(false)
   const {
     offlineReady: [offlineReady],
     needRefresh: [needRefresh],
-    updateServiceWorker,
-  } = useRegisterSW({ onRegisterError: () => setRegistrationFailed(true) })
+  } = useRegisterSW({
+    onRegisterError: () => setRegistrationFailed(true),
+    onNeedReload: () => { /* Reload after the confirmed worker takes control. */ },
+  })
+
+  async function updateServiceWorker() {
+    if (applyPending.current) return
+    const container = navigator.serviceWorker
+    const waiting = (await container?.getRegistration())?.waiting
+    if (!waiting) { window.location.reload(); return }
+    applyPending.current = true
+    function onControllerChange() {
+      if (container.controller === waiting) window.location.reload()
+    }
+    container.addEventListener('controllerchange', onControllerChange)
+    waiting.postMessage({ type: 'SKIP_WAITING' })
+    window.setTimeout(() => {
+      container.removeEventListener('controllerchange', onControllerChange)
+      applyPending.current = false
+    }, 10000)
+  }
 
   useEffect(() => {
     const worker = navigator.serviceWorker
