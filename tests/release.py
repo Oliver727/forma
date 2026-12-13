@@ -8,6 +8,7 @@ from urllib.parse import urljoin, urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from e2e import BASE, CHANNEL, find_button, visit
+from pwa_ready import wait_for_offline_worker
 
 
 def verify_release():
@@ -26,9 +27,7 @@ def verify_release():
         visit(page)
         expect(page.get_by_text(f'Forma v{version}', exact=True)).to_be_visible()
         assert page.evaluate('isSecureContext')
-        page.wait_for_function('navigator.serviceWorker.controller !== null')
-        assert page.evaluate('navigator.serviceWorker.controller.scriptURL') == BASE + 'sw.js'
-        assert page.evaluate('async () => (await navigator.serviceWorker.ready).scope') == BASE
+        wait_for_offline_worker(page, BASE, excel=True)
         installability = context.new_cdp_session(page).send('Page.getInstallabilityErrors')['installabilityErrors']
         assert not installability, installability
 

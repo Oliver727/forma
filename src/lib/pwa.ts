@@ -14,13 +14,12 @@ function isStandalone() {
 export function usePwa() {
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null)
   const [installed, setInstalled] = useState(isStandalone)
-  const [controlled, setControlled] = useState(() => Boolean(navigator.serviceWorker?.controller))
+  const [offlineReady, setOfflineReady] = useState(() => navigator.serviceWorker?.controller?.state === 'activated')
   const [registrationFailed, setRegistrationFailed] = useState(false)
   const [updatedInAnotherTab, setUpdatedInAnotherTab] = useState(false)
   const registration = useRef<ServiceWorkerRegistration | undefined>(undefined)
   const initialController = useRef(navigator.serviceWorker?.controller)
   const {
-    offlineReady: [offlineReady],
     needRefresh: [needRefresh],
   } = useRegisterSW({
     onRegisteredSW: (_url, current) => { registration.current = current },
@@ -64,14 +63,22 @@ export function usePwa() {
 
   useEffect(() => {
     const worker = navigator.serviceWorker
+    let controller: ServiceWorker | null | undefined
+    const reflectActivation = () => setOfflineReady(controller?.state === 'activated')
     const onControllerChange = () => {
-      const controller = worker?.controller
-      setControlled(Boolean(controller))
+      controller?.removeEventListener('statechange', reflectActivation)
+      controller = worker?.controller
+      controller?.addEventListener('statechange', reflectActivation)
+      reflectActivation()
       if (!initialController.current) initialController.current = controller
       else if (controller && controller !== initialController.current) setUpdatedInAnotherTab(true)
     }
     worker?.addEventListener('controllerchange', onControllerChange)
-    return () => worker?.removeEventListener('controllerchange', onControllerChange)
+    onControllerChange()
+    return () => {
+      controller?.removeEventListener('statechange', reflectActivation)
+      worker?.removeEventListener('controllerchange', onControllerChange)
+    }
   }, [])
 
   useEffect(() => {
@@ -114,6 +121,6 @@ export function usePwa() {
     }
   }
 
-  return { install, installed, offlineReady: offlineReady || controlled, registrationFailed, needRefresh: needRefresh || updatedInAnotherTab,
+  return { install, installed, offlineReady, registrationFailed, needRefresh: needRefresh || updatedInAnotherTab,
     checkForUpdate, updateServiceWorker }
 }

@@ -1,5 +1,10 @@
 # Forma 版本记录
 
+## 0.5.1
+
+- 稳定 GitHub Actions 的离线 Excel 验收。测试先确认 Service Worker 激活、接管及预缓存，再断网验证真实的 Excel 下载。
+- 设置页在当前页面已由激活的 Service Worker 控制后才显示离线就绪。
+
 ## 0.5.0
 
 - 为 `/forma/` 添加 GitHub Pages 自动部署，`main` 的提交和手动运行均经过构建与浏览器回归。

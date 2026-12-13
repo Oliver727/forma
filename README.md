@@ -1,6 +1,6 @@
 # Forma
 
-Forma 是个人训练管理 PWA，提供今日、训练、挑战、趋势和设置。v0.5.0 通过 GitHub Pages 发布，并在确认更新前等待本地训练草稿写入。
+Forma 是个人训练管理 PWA，提供今日、训练、挑战、趋势和设置。v0.5.1 完善离线就绪状态与发布测试，通过 GitHub Pages 发布。
 
 [打开正式版 Forma](https://oliver727.github.io/forma/)
 
@@ -78,7 +78,9 @@ python tests/visual.py <截图输出目录>
 
 测试使用隔离的浏览器配置和临时备份文件，覆盖会话恢复、逐组登记、挑战进阶、旧数据迁移、备份验证、断网和触屏视口。视觉测试覆盖 375×667、390×844、430×932、768×1024、1366×768、1920×1080 和 3840×2160，包含 3× 和 2× 高 DPI。可用 `FORMA_TEST_URL` 和 `FORMA_TEST_CHANNEL` 指定其他预览与 Chromium 浏览器渠道。
 
-要复验跨版本 PWA 更新，将 `FORMA_PREVIOUS_DIST` 指向 v0.4.0 生产构建目录并运行 `python tests/pwa-update.py`。脚本使用隔离的临时站点，验证更新前后 JSON 数据等值、未完成会话和离线重载。v0.3.1 功能审计见 [AUDIT.md](AUDIT.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)。
+离线 Excel 验收使用独立浏览器配置。测试在断网前确认 `/forma/` 范围的 Service Worker 已激活并控制页面，且应用壳与 Excel 模块已缓存，再验证离线导出文件。
+
+要复验跨版本 PWA 更新，将 `FORMA_PREVIOUS_DIST` 指向 v0.5.0 生产构建目录并运行 `python tests/pwa-update.py`。脚本使用隔离的临时站点，验证更新前后 JSON 数据等值、未完成会话和离线重载。v0.3.1 功能审计见 [AUDIT.md](AUDIT.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 跨设备同步与物理移动设备安装验证留待后续阶段。
 

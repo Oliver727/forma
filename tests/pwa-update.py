@@ -69,6 +69,8 @@ def update_test(previous: Path, previous_version: str):
                 active['directory'] = current
                 page.evaluate('async () => { const registration = await navigator.serviceWorker.ready; await registration.update() }')
                 find_button(page, '更新应用').click(timeout=25000)
+                if previous_version == '0.5.0':
+                    find_button(page.get_by_role('dialog', name='版本与更新'), '保存会话并更新').click()
                 page.wait_for_function('navigator.serviceWorker.controller !== window.beforeUpdateWorker')
                 if previous_version == '0.3.0':
                     # An old client can activate a worker without reloading its app shell.
@@ -122,4 +124,4 @@ def update_test(previous: Path, previous_version: str):
 
 
 if __name__ == '__main__':
-    update_test(Path(os.environ['FORMA_PREVIOUS_DIST']).resolve(), os.getenv('FORMA_PREVIOUS_VERSION', '0.4.0'))
+    update_test(Path(os.environ['FORMA_PREVIOUS_DIST']).resolve(), os.getenv('FORMA_PREVIOUS_VERSION', '0.5.0'))

@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 from analysis import chart_row, data_for_analysis
 from e2e import BASE, CHANNEL, MONDAY, challenge, exercise, find_button, go, overflow, set_row, visit
+from pwa_ready import wait_for_offline_worker
 
 
 FRIDAY = MONDAY + timedelta(days=4)
@@ -62,21 +63,27 @@ def workbook(path):
 
 
 def history_xlsx(pw, sandbox):
-    browser = pw.chromium.launch(channel=CHANNEL)
-    desktop = browser.new_context(viewport={'width': 1440, 'height': 940}, timezone_id='Asia/Singapore')
-    page = desktop.new_page()
+    desktop = pw.chromium.launch_persistent_context(
+        sandbox / 'offline-excel-profile', channel=CHANNEL, service_workers='allow',
+        viewport={'width': 1440, 'height': 940}, timezone_id='Asia/Singapore',
+    )
+    page = desktop.pages[0]
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     visit(page)
+    wait_for_offline_worker(page, BASE, excel=True)
     seed(page)
-    page.wait_for_function('navigator.serviceWorker.controller !== null')
+    excel_asset = wait_for_offline_worker(page, BASE, excel=True)
     desktop.set_offline(True)
-    page.reload()
+    response = page.reload()
+    assert response and response.ok and response.from_service_worker, 'Offline reload must come from the Service Worker.'
+    assert not page.evaluate('navigator.onLine')
     dialog = excel_dialog(page)
     dialog.get_by_label('导出开始日期').fill('2026-12-10')
     dialog.get_by_label('导出结束日期').fill('2026-12-14')
-    with page.expect_download() as result:
+    with page.expect_response(excel_asset) as bundle, page.expect_download() as result:
         find_button(dialog, '下载 Excel').click()
+    assert bundle.value.ok and bundle.value.from_service_worker, 'The offline Excel bundle must come from the Service Worker.'
     path = sandbox / 'forma-audit.xlsx'
     assert result.value.suggested_filename.endswith('.xlsx')
     result.value.save_as(path)
@@ -177,7 +184,7 @@ def history_xlsx(pw, sandbox):
     find_button(rule, '保存挑战设置').click()
     expect(page.get_by_text('间隔 8 小时', exact=True)).to_be_visible()
     assert not errors, errors
-    browser.close()
+    desktop.close()
     print('PASS calendar, archived plan snapshot, confirmed edit/delete/undo history and reactive trend updates', flush=True)
 
 
