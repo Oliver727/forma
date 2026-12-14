@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 from analysis import data_for_analysis
 from e2e import BASE, CHANNEL, MONDAY, find_button
 
-VIEWS = [(375, 667, 1), (390, 844, 3), (430, 932, 1), (768, 1024, 1),
+VIEWS = [(375, 667, 1), (390, 844, 3), (430, 932, 1), (440, 763, 3), (440, 956, 3), (768, 1024, 1),
          (1366, 768, 1), (1920, 1080, 2), (3840, 2160, 1)]
 ROUTES = [('today', '今日训练'), ('training', '训练计划'), ('challenges', '每日挑战'), ('trends', '训练趋势'), ('settings', '设置')]
 

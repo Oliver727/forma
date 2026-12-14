@@ -1,5 +1,5 @@
 import { db } from './database'
-import type { Preference, Stopwatch } from './schema'
+import { strengthSetSchema, type Preference, type Stopwatch } from './schema'
 import { elapsedSeconds, freezeStopwatch } from './timekeeping'
 
 export function timersFrom(preferences: Preference[]) {
@@ -20,6 +20,18 @@ async function storeStopwatches(timers: Stopwatch[]) {
 export const challengeTimerId = (id: string) => 'challenge:' + id
 export const setTimerId = (id: string) => 'set:' + id
 
+// Freeze the timer and its draft in the same transaction. Already paused
+// timers may have a manual correction that a session pause must preserve.
+async function pauseStopwatch(timer: Stopwatch, now: number) {
+  if (timer.runningSince === undefined) return timer
+  const paused = freezeStopwatch(timer, now)
+  if (timer.id.startsWith('set:')) {
+    const seconds = strengthSetSchema.shape.seconds.safeParse(elapsedSeconds(paused, now))
+    await db.strengthSets.update(timer.id.slice(4), { seconds: seconds.data })
+  }
+  return paused
+}
+
 export function changeStopwatch(id: string, action: 'toggle' | 'start' | 'reset') {
   const now = Date.now()
   return db.transaction('rw', db.preferences, db.strengthSets, db.strengthSessions, async () => {
@@ -36,7 +48,7 @@ export function changeStopwatch(id: string, action: 'toggle' | 'start' | 'reset'
         throw new Error('请先结束或暂停另一组的计时。')
       }
     }
-    const next = current?.runningSince !== undefined ? freezeStopwatch(current, now) : { id, elapsedMs: current?.elapsedMs ?? 0, runningSince: now }
+    const next = current?.runningSince !== undefined ? await pauseStopwatch(current, now) : { id, elapsedMs: current?.elapsedMs ?? 0, runningSince: now }
     await storeStopwatches([...other, next])
     return next
   })
@@ -54,5 +66,8 @@ export async function updateSessionStopwatches(setIds: string[], mode: 'freeze' 
   const tracked = new Set(setIds.map(setTimerId))
   const timers = await readStopwatches()
   if (!timers.some((timer) => tracked.has(timer.id))) return
-  await storeStopwatches(timers.flatMap((timer) => !tracked.has(timer.id) ? [timer] : mode === 'freeze' ? [freezeStopwatch(timer, now)] : []))
+  const next = mode === 'discard'
+    ? timers.filter((timer) => !tracked.has(timer.id))
+    : await Promise.all(timers.map((timer) => tracked.has(timer.id) ? pauseStopwatch(timer, now) : timer))
+  await storeStopwatches(next)
 }

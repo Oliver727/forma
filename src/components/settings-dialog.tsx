@@ -34,7 +34,10 @@ export function BackupDialog({ close }: { close: () => void }) {
       </label>
       <FormError error={error} />
       {status && <p className="field-hint" role="status">{status}</p>}
-      {backup && <div className="progress-offer" role="status"><strong>已通过格式验证</strong><p>含 {backup.data.sessions.length} 个训练会话、{backup.data.challengeLogs.length} 组挑战和 {backup.data.walks.length} 次有氧。确认后覆盖此设备上的 Forma 数据。</p></div>}
+      {backup && <div className="progress-offer" role="status"><strong>已通过格式验证</strong>
+        <p>含 {backup.data.plans.length} 个训练计划、{backup.data.movements.length} 个动作和 {backup.data.challenges.length} 项挑战。</p>
+        <p>含 {backup.data.sessions.length} 个训练会话、{backup.data.challengeLogs.length} 组挑战和 {backup.data.walks.length} 次有氧。确认后覆盖此设备上的 Forma 数据。</p>
+      </div>}
     </div>
   </Dialog>
 }

@@ -24,6 +24,9 @@ export function validateBackup(value: unknown): Backup {
     throw new Error('不是有效的 Forma 备份。请检查 ' + (issue?.path.join('.') || '文件格式') + '。')
   }
   const { data } = result.data
+  if (!data.plans.length || !data.movements.length || !data.challenges.length) {
+    throw new Error('备份缺少训练计划、动作库或挑战配置，无法恢复。请检查备份文件。')
+  }
   const idTables = [data.movements, data.plans, data.sessions, data.sets, data.challenges, data.challengeLogs, data.progressions, data.walks]
   const keys = [...idTables.map((rows) => rows.map(({ id }) => id)), data.preferences.map(({ key }) => key), data.days.map(({ date }) => date)]
   if (keys.some((values) => new Set(values).size !== values.length)) throw new Error('备份中包含重复记录标识。')

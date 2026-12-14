@@ -2,7 +2,7 @@ import {
   Activity, ChartNoAxesCombined, ChevronRight, Database, Dumbbell, House,
   Monitor, Moon, Settings, Sun, Target,
 } from 'lucide-react'
-import type { PropsWithChildren } from 'react'
+import { useEffect, useRef, type PropsWithChildren } from 'react'
 import type { Theme } from '@/data/schema'
 import type { Page } from '@/lib/navigation'
 import { themeLabels } from '@/lib/theme'
@@ -41,7 +41,11 @@ function Navigation({ page, mobile }: { page: Page; mobile?: boolean }) {
   return (
     <nav className={mobile ? 'mobile-nav' : 'side-nav'} aria-label={mobile ? '移动端主导航' : '主导航'}>
       {navigation.map(({ id, title, icon: Icon }) => (
-        <a key={id} href={'#' + id} aria-current={page === id ? 'page' : undefined}>
+        <a key={id} href={'#' + id} aria-current={page === id ? 'page' : undefined} onClick={(event) => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || window.location.hash !== '#' + id) return
+          event.preventDefault()
+          window.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+        }}>
           <Icon size={19} strokeWidth={1.85} aria-hidden="true" />
           <span>{title}</span>
           {!mobile && page === id && <span className="nav-dot" />}
@@ -53,6 +57,19 @@ function Navigation({ page, mobile }: { page: Page; mobile?: boolean }) {
 
 export function Shell({ page, theme, setTheme, showUpdate, update, children }: ShellProps) {
   const ThemeIcon = themeIcons[theme]
+  const body = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const viewport = window.visualViewport
+    const container = body.current
+    if (!viewport || !container) return
+    const reflectKeyboard = () => {
+      const open = viewport.scale === 1 && window.innerHeight - viewport.height > 120
+      container.toggleAttribute('data-keyboard', open)
+    }
+    viewport.addEventListener('resize', reflectKeyboard)
+    reflectKeyboard()
+    return () => viewport.removeEventListener('resize', reflectKeyboard)
+  }, [])
   return (
     <>
       <a className="skip-link" href="#main-content" onClick={(event) => {
@@ -67,7 +84,7 @@ export function Shell({ page, theme, setTheme, showUpdate, update, children }: S
           <span className="side-version">Forma v{__APP_VERSION__}</span>
         </div>
       </aside>
-      <div className="app-body">
+      <div className="app-body" ref={body}>
         <header className="topbar">
           <div className="desktop-crumb"><Activity size={16} /><span>训练空间</span><ChevronRight size={13} /><span>{navigation.find(({ id }) => page === id)?.title}</span></div>
           <div className="mobile-brand"><Brand /></div>

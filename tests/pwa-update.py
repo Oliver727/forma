@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from e2e import CHANNEL, backup_dialog, download_backup, exercise, find_button, log_challenge, set_row, start, visit
+from pwa_ready import wait_for_offline_worker
 
 
 def update_test(previous: Path, previous_version: str):
@@ -48,7 +49,7 @@ def update_test(previous: Path, previous_version: str):
                 page = profile.new_page()
                 visit(page, address)
                 expect(page.get_by_text(previous_label, exact=True)).to_be_visible()
-                page.wait_for_function('navigator.serviceWorker.controller !== null')
+                wait_for_offline_worker(page, address)
                 log_challenge(page, 6)
                 page.goto(address + '#today')
                 start(page)
@@ -69,7 +70,7 @@ def update_test(previous: Path, previous_version: str):
                 active['directory'] = current
                 page.evaluate('async () => { const registration = await navigator.serviceWorker.ready; await registration.update() }')
                 find_button(page, '更新应用').click(timeout=25000)
-                if previous_version == '0.5.0':
+                if previous_version in ('0.5.0', '0.5.1'):
                     find_button(page.get_by_role('dialog', name='版本与更新'), '保存会话并更新').click()
                 page.wait_for_function('navigator.serviceWorker.controller !== window.beforeUpdateWorker')
                 if previous_version == '0.3.0':
@@ -94,7 +95,7 @@ def update_test(previous: Path, previous_version: str):
                 page = profile.new_page()
                 visit(page, address)
                 expect(page.get_by_text(current_label, exact=True)).to_be_visible()
-                page.wait_for_function('navigator.serviceWorker.controller !== null')
+                wait_for_offline_worker(page, address)
                 start(page)
                 draft = set_row(exercise(page, '引体向上'), 1).get_by_label('实际次数', exact=True)
                 next_bundle = root / 'next'
@@ -124,4 +125,4 @@ def update_test(previous: Path, previous_version: str):
 
 
 if __name__ == '__main__':
-    update_test(Path(os.environ['FORMA_PREVIOUS_DIST']).resolve(), os.getenv('FORMA_PREVIOUS_VERSION', '0.5.0'))
+    update_test(Path(os.environ['FORMA_PREVIOUS_DIST']).resolve(), os.getenv('FORMA_PREVIOUS_VERSION', '0.5.1'))

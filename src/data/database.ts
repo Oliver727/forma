@@ -130,11 +130,18 @@ export async function waitForLocalWrites() {
   await db.transaction('r', db.tables, () => db.preferences.get('theme'))
 }
 
-export async function readData() {
+async function readSets(scope: 'all' | 'drafts' | 'summary') {
+  if (scope === 'all') return db.strengthSets.toArray()
+  if (scope === 'summary') return []
+  const ids = await db.strengthSessions.where('status').anyOf('active', 'paused').primaryKeys()
+  return ids.length ? db.strengthSets.where('sessionId').anyOf(ids).toArray() : []
+}
+
+export async function readData(scope: 'all' | 'drafts' | 'summary' = 'all') {
   return db.transaction('r', db.tables, async () => {
     const [preferences, movements, plans, sessions, sets, challenges, challengeLogs, progressions, walks, days] = await Promise.all([
       db.preferences.toArray(), db.movements.toArray(), db.plans.toArray(), db.strengthSessions.toArray(),
-      db.strengthSets.toArray(), db.challenges.toArray(), db.challengeLogs.toArray(), db.progressions.toArray(),
+      readSets(scope), db.challenges.toArray(), db.challengeLogs.toArray(), db.progressions.toArray(),
       db.walkLogs.toArray(), db.days.toArray(),
     ])
     return { preferences, movements, plans, sessions, sets, challenges, challengeLogs, progressions, walks, days }
@@ -142,6 +149,44 @@ export async function readData() {
 }
 
 export type Data = Awaited<ReturnType<typeof readData>>
+
+// A draft changes on every keystroke. Observe just this session and its editor data.
+export async function readSessionData(id: string): Promise<Data> {
+  return db.transaction('r', db.tables, async () => {
+    const session = await db.strengthSessions.get(id)
+    if (!session) return readData('summary')
+    const [sets, preferences, plans, movements, ongoing] = await Promise.all([
+      db.strengthSets.where('sessionId').equals(id).toArray(), db.preferences.toArray(),
+      db.plans.toArray(), db.movements.toArray(),
+      session.status === 'completed' ? db.strengthSessions.where('status').anyOf('active', 'paused').toArray() : [],
+    ])
+    return { sets, sessions: [session, ...ongoing], preferences, plans, movements,
+      challenges: [], challengeLogs: [], progressions: [], walks: [], days: [] }
+  })
+}
+
+// Resolve all movement suggestions together. Stop as soon as each has a result.
+export async function previousPerformances(startedAt: number, movementIds: string[]) {
+  const missing = new Set(movementIds)
+  const matches = new Map<string, { date: string; results: StrengthSet[] }>()
+  const sessions = await db.strengthSessions.where('status').equals('completed').reverse().sortBy('startedAt')
+  for (const session of sessions) {
+    if (!missing.size) break
+    if (session.startedAt >= startedAt) continue
+    const exercises = session.plan.exercises.filter(({ movement }) => missing.has(movement.id))
+    if (!exercises.length) continue
+    const sets = await db.strengthSets.where('sessionId').equals(session.id).toArray()
+    for (const id of new Set(exercises.map(({ movement }) => movement.id))) {
+      const ids = new Set(exercises.filter(({ movement }) => movement.id === id).map(({ exercise }) => exercise.id))
+      const results = sets.filter((set) => set.completedAt !== undefined && ids.has(set.exerciseId))
+        .sort((a, b) => a.round - b.round || a.side.localeCompare(b.side))
+      if (!results.length) continue
+      matches.set(id, { date: session.localDate, results })
+      missing.delete(id)
+    }
+  }
+  return matches
+}
 
 export const preferences = {
   async getTheme() {

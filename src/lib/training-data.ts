@@ -1,18 +1,33 @@
 import { liveQuery } from 'dexie'
 import { useEffect, useState } from 'react'
-import { readData, type Data } from '@/data/database'
+import { previousPerformances, readData, readSessionData, type Data } from '@/data/database'
+import type { Page } from './navigation'
+import type { Session } from '@/data/schema'
 
-export function useTrainingData() {
-  const [data, setData] = useState<Data>()
+export function useTrainingData(page: Page, sessionId?: string) {
+  const scope = page === 'trends' ? 'all' : page === 'today' ? 'drafts' : 'summary'
+  const [snapshot, setSnapshot] = useState<{ scope: string; id?: string; data: Data }>()
   const [error, setError] = useState<string>()
   useEffect(() => {
-    const subscription = liveQuery(readData).subscribe({
-      next: setData,
+    const subscription = liveQuery(() => sessionId ? readSessionData(sessionId) : readData(scope)).subscribe({
+      next: (data) => setSnapshot({ scope, id: sessionId, data }),
       error: (issue: unknown) => setError(issue instanceof Error ? issue.message : '无法读取本地训练数据。'),
     })
     return () => subscription.unsubscribe()
-  }, [])
+  }, [scope, sessionId])
+  const data = snapshot?.scope === scope && snapshot.id === sessionId ? snapshot.data : undefined
   return { data, error }
+}
+
+export function usePreviousPerformances(session: Session) {
+  const [results, setResults] = useState<Awaited<ReturnType<typeof previousPerformances>>>()
+  // A session's movement snapshot is immutable. Keep this query independent of draft edits.
+  const [movements] = useState(() => session.plan.exercises.map(({ movement }) => movement.id))
+  useEffect(() => {
+    const subscription = liveQuery(() => previousPerformances(session.startedAt, movements)).subscribe(setResults)
+    return () => subscription.unsubscribe()
+  }, [movements, session.startedAt])
+  return results
 }
 
 export function useClock(active: boolean) {

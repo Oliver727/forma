@@ -1,7 +1,7 @@
 import type { Data } from './database'
 import { defaultChallenges } from './defaults'
 import { dateKey, timeLabel, units } from './format'
-import type { Challenge, Exercise } from './schema'
+import type { Challenge, ChallengeLog, Exercise, Progression } from './schema'
 
 export function plannedGroupCount(exercises: readonly (Exercise | { exercise: Exercise })[]) {
   return exercises.reduce((count, item) => {
@@ -24,22 +24,33 @@ export function challengeOverview(data: Data, date: string, now: number, areas: 
   const definitions = new Map(defaultChallenges.map((item, index) => [item.id, { item, index }]))
   const plans = [...data.challenges].sort((a, b) => (definitions.get(a.id)?.index ?? 99) - (definitions.get(b.id)?.index ?? 99))
 
+  const stats = new Map<string, { unit: Challenge['unit']; latest?: ChallengeLog; first?: ChallengeLog
+    count: number; measured: number; total: number; right: number; best?: number; change?: Progression }>()
+  for (const item of plans) stats.set(item.id, { unit: item.unit, count: 0, measured: 0, total: 0, right: 0 })
+  for (const log of data.challengeLogs) {
+    const row = stats.get(log.challengeId)
+    if (!row || log.localDate > date) continue
+    if (!row.latest || log.at >= row.latest.at) row.latest = log
+    if (log.localDate === date) row.count++
+    if (row.unit !== log.unit) continue
+    if (log.target !== undefined && (!row.first || log.at < row.first.at)) row.first = log
+    if (log.value === null) continue
+    const value = log.right === undefined ? log.value : Math.min(log.value, log.right)
+    row.best = Math.max(row.best ?? 0, value)
+    if (log.localDate !== date) continue
+    row.measured++
+    row.total += log.value
+    row.right += log.right ?? 0
+  }
+  for (const change of data.progressions) {
+    const row = stats.get(change.challengeId)
+    if (row && (!row.change || change.at < row.change.at)) row.change = change
+  }
+
   return plans.map((item) => {
-    const history = data.challengeLogs.filter((log) => log.challengeId === item.id && log.localDate <= date)
-      .sort((a, b) => a.at - b.at)
-    const latest = history.at(-1)
+    const { latest, count, best, measured, total, right, first, change } = stats.get(item.id)!
     const next = latest === undefined ? undefined : latest.at + item.intervalHours * 3600000
-    const today = history.filter((log) => log.localDate === date)
-    const measured = today.filter((log) => log.value !== null && log.unit === item.unit)
-    const total = measured.reduce((sum, log) => sum + (log.value ?? 0), 0)
-    const right = measured.reduce((sum, log) => sum + (log.right ?? 0), 0)
-    const best = history.reduce<number | undefined>((value, log) => {
-      if (log.value === null || log.unit !== item.unit) return value
-      const result = log.right === undefined ? log.value : Math.min(log.value, log.right)
-      return value === undefined ? result : Math.max(value, result)
-    }, undefined)
-    const firstChange = data.progressions.filter((change) => change.challengeId === item.id).sort((a, b) => a.at - b.at)[0]
-    const initial = firstChange?.from ?? history.find((log) => log.target !== undefined && log.unit === item.unit)?.target
+    const initial = change?.from ?? first?.target
       ?? definitions.get(item.id)?.item.target ?? item.target
     const rested = restedIds.has(item.id)
     const waiting = next !== undefined && next > now
@@ -50,12 +61,12 @@ export function challengeOverview(data: Data, date: string, now: number, areas: 
       ? '与本日训练负荷重叠，可少做一组或跳过。'
       : recovery ? '恢复日可保留轻量组，也可主动休息。' : undefined
     return {
-      item, count: today.length, latest, next, rested, status, recoveryAdvice, best, initial,
+      item, count, latest, next, rested, status, recoveryAdvice, best, initial,
       reached: best !== undefined && best >= item.milestoneMin,
       progress: goalProgress(initial, item.target, item.milestoneMin),
       lastLabel: latest ? shortTrainingTime(latest.at, dateKey(new Date(now))) : '尚无记录',
       nextLabel: waiting ? shortTrainingTime(next, dateKey(new Date(now))) : latest ? '间隔已满足' : '可按状态安排',
-      totalLabel: measured.length ? item.unit === 'sides' ? '左 ' + total + ' / 右 ' + right + ' 次' : total + ' ' + units[item.unit] : '—',
+      totalLabel: measured ? item.unit === 'sides' ? '左 ' + total + ' / 右 ' + right + ' 次' : total + ' ' + units[item.unit] : '—',
     }
   })
 }

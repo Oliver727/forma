@@ -34,7 +34,7 @@ type Modal = { type: 'day'; date: string } | { type: 'walk'; date: string; targe
 export function App() {
   const { page, sessionId } = useRoute()
   const today = dateKey(useCurrentDate())
-  const { data, error } = useTrainingData()
+  const { data, error } = useTrainingData(page, sessionId)
   const { theme, setTheme } = useTheme()
   const pwa = usePwa()
   const [selectedDate, setDate] = useState<string>()
@@ -140,7 +140,7 @@ export function App() {
         back={() => { const origin = openRecord?.id === session.id ? openRecord.origin : 'training'; setRecord(undefined); go(origin) }} /> :
         <Training data={data} today={today} todayPlanId={todayPlan?.id} active={active} openSession={(id) => openSession(id, 'training')}
           start={async (plan) => openSession(await startSession(plan.id, today), 'training')}
-          openPlan={(plan) => setModal({ type: 'plan', id: plan.id, date: today })} editPlan={(plan) => setModal({ type: 'edit-plan', id: plan.id })} />)}
+          openPlan={(plan, date) => setModal({ type: 'plan', id: plan.id, date })} editPlan={(plan) => setModal({ type: 'edit-plan', id: plan.id })} />)}
       {page === 'challenges' && <Challenges date={today} data={data} plan={todayPlan} quickChallenge={quickChallenge} open={(id) => setModal({ type: 'challenge', id, date: today })} configure={(id) => setModal({ type: 'challenge-settings', id })} />}
       {page === 'trends' && <Suspense fallback={<p className="muted" role="status">正在加载趋势…</p>}><Trends data={data} today={today}
         open={(id) => openSession(id, 'trends')} selectDay={(day) => { setDate(day === today ? undefined : day); go('today') }} /></Suspense>}

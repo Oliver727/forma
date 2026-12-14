@@ -21,7 +21,7 @@ export function useTheme() {
     function apply() {
       const dark = theme === 'dark' || (theme === 'system' && media.matches)
       document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#191716' : '#f6f5f2')
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0e1014' : '#f4f5f7')
     }
     apply()
     media.addEventListener('change', apply)

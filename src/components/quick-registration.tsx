@@ -1,4 +1,4 @@
-import { Check, Play, Undo2, X } from 'lucide-react'
+import { Check, Play, Plus, Undo2, X } from 'lucide-react'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { deleteChallengeLog, type ChallengeReceipt } from '@/data/records'
@@ -54,6 +54,6 @@ export function QuickEntry({ item, entry, iconOnly }: {
   const timed = item.unit === 'seconds'
   return <Button variant={iconOnly ? 'outline' : 'default'} size={iconOnly ? 'icon' : 'default'} className={iconOnly ? 'quick-entry' : ''}
     disabled={entry.pending} aria-label={item.name + (timed ? '快速开始计时' : '按目标登记一组')} title={iconOnly ? timed ? '开始计时' : '按目标登记 1 组' : undefined}
-    onClick={() => entry.register(item.id)}>{timed ? <Play size={16} /> : <Check size={16} />}
+    onClick={() => entry.register(item.id)}>{timed ? <Play size={17} fill="currentColor" /> : iconOnly ? <Plus size={21} /> : <Check size={16} />}
     {!iconOnly && (timed ? '开始计时' : '按目标登记')}</Button>
 }

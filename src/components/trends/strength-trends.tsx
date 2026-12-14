@@ -108,7 +108,10 @@ export function StrengthTrends({ data, range, today, open }: Props) {
     <div className="analysis-section-heading"><div><h2>正式力量训练</h2><p>有效组来自已保存的力量会话。左右侧分别计组。</p></div>
       <MovementCombobox options={options} selected={movementId} onSelect={(id) => { setMovementId(id); setKind(undefined) }} />
     </div>
-    {!current && <>
+    {!current && !overall.sets && <section className="panel chart-panel"><EmptyChart>
+      {entries.length ? '换一个时间范围查看已有的力量训练。' : '保存第一次力量训练后，这里会显示每周组数和肌群分布。'}
+    </EmptyChart></section>}
+    {!current && overall.sets > 0 && <>
       <Metrics label="力量训练概览" items={[
         { title: '有效训练组', value: measure(overall.sets, '组') },
         { title: '力量训练会话', value: measure(overall.sessions, '次') },
@@ -118,8 +121,9 @@ export function StrengthTrends({ data, range, today, open }: Props) {
         <AnalysisChart title="每周有效训练组数" description="按当地周一分组，边界周仅计入所选日期。" range={range} points={overall.weekly} series={countedSets} unit="组" decimals={0} tableDate="周起始" />
         <SetDistribution muscles={overall.muscles} total={overall.sets} />
       </div>
-      <ActivityHistory data={data} range={range} open={open} />
     </>}
+    {!current && data.sessions.some(({ status, localDate }) => status === 'completed' && inRange(localDate, range)) &&
+      <ActivityHistory data={data} range={range} open={open} />}
     {current && model && <>
       <div className="panel analysis-context">
         <div><h3>{current.name}</h3><p>{current.english}</p></div>

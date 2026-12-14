@@ -91,6 +91,29 @@ def overflow(page):
     assert page.evaluate('document.documentElement.scrollWidth <= document.documentElement.clientWidth')
 
 
+def check_fresh_backup(page, sandbox):
+    dialog = backup_dialog(page)
+    original = download_backup(page, dialog, sandbox / 'fresh.json')
+    data = original['data']
+    assert not data['sessions'] and not data['challengeLogs'] and not data['walks']
+    file = dialog.get_by_label('选择 JSON 备份文件')
+    confirm = find_button(dialog, '确认覆盖本地数据')
+    for missing in [list(data), ['plans'], ['movements'], ['challenges']]:
+        # A fresh installation has no history but still contains all three configuration tables.
+        file.set_input_files(sandbox / 'fresh.json')
+        expect(confirm).to_be_visible()
+        incomplete = {**original, 'data': {**data, **{table: [] for table in missing}}}
+        file.set_input_files({
+            'name': 'incomplete.json', 'mimeType': 'application/json', 'buffer': json.dumps(incomplete).encode(),
+        })
+        expect(dialog.get_by_role('alert')).to_contain_text('备份缺少')
+        expect(confirm).to_have_count(0)
+    assert download_backup(page, dialog, sandbox / 'unchanged.json')['data'] == data
+    page.keyboard.press('Escape')
+    go(page, '今日')
+    print('PASS fresh backup accepted, empty and incomplete configurations rejected without changing data', flush=True)
+
+
 def test_workflow(playwright, sandbox):
     profile = sandbox / 'profile'
     browser = playwright.chromium.launch_persistent_context(
@@ -109,6 +132,7 @@ def test_workflow(playwright, sandbox):
     assert manifest['display'] == 'standalone'
     assert browser.new_cdp_session(page).send('Page.getInstallabilityErrors')['installabilityErrors'] == []
     overflow(page)
+    check_fresh_backup(page, sandbox)
 
     start(page)
     pull = exercise(page, '引体向上')
@@ -144,6 +168,12 @@ def test_workflow(playwright, sandbox):
     find_button(page, '恢复会话').click()
     fill_set(set_row(exercise(page, '书包单臂划船'), 1, '左侧'), 9, weight=10)
     fill_set(set_row(exercise(page, '书包单臂划船'), 1, '右侧'), 11, weight=10)
+    for side, expected in [('左侧', '9'), ('右侧', '11')]:
+        row = set_row(exercise(page, '书包单臂划船'), 2, side)
+        find_button(row, '登记').click()
+        find_button(row, '沿用上一组').click()
+        expect(row.get_by_label('实际次数', exact=True)).to_have_value(expected)
+        expect(row.get_by_label('实际重量（kg）')).to_have_value('10')
 
     # Skip the earlier remaining draft groups to expose alternating superset order.
     for name in ['引体向上', '俯卧撑', '书包单臂划船', '侧平举']:
@@ -159,6 +189,7 @@ def test_workflow(playwright, sandbox):
     fill_set(set_row(exercise(page, '过头臂屈伸'), 1), 12, weight=5)
     expect(page.get_by_text(re.compile('前往下一组：弯举 · 第 2 组'))).to_be_visible()
     find_button(page, '结束并保存训练').click()
+    find_button(page, '确认结束并保存').click()
     expect(page.get_by_text('已保存', exact=True)).to_be_visible()
     fill = set_row(exercise(page, '弯举'), 1)
     find_button(fill, '修改').click()
@@ -229,6 +260,17 @@ def test_workflow(playwright, sandbox):
     expect(exercise(page, '引体向上').get_by_text('计划 5 组 · 1–2 次 · 自重', exact=True)).to_be_visible()
     page.clock.set_fixed_time(TUESDAY)
     page.reload()
+    go(page, '训练')
+    week = page.get_by_role('group', name='本周训练安排')
+    for day, date in [('周一', '2026-12-14'), ('周三', '2026-12-16'), ('周二', '2026-12-15')]:
+        week.get_by_role('button', name=re.compile(day)).click()
+        find_button(page, '查看所选计划').click()
+        plan = page.get_by_role('dialog')
+        expect(plan).to_contain_text(date)
+        for label in ['跳过正式训练', '进入训练会话']:
+            expect(find_button(plan, label)).to_have_count(int(day == '周二'))
+        page.keyboard.press('Escape')
+    print('PASS weekly plan details use the selected date and restrict logging to today', flush=True)
     go(page, '今日')
     expect(page.get_by_role('heading', name='下肢 A', exact=True)).to_be_visible()
     expect(page.get_by_text('目标坡度', exact=True)).to_be_visible()
