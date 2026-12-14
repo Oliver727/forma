@@ -6,6 +6,7 @@ export const themeLabels: Record<Theme, string> = { light: '浅色', dark: '深�
 
 export function useTheme() {
   const [theme, setCurrentTheme] = useState<Theme>('system')
+  const [themeError, setThemeError] = useState(false)
   const changed = useRef(false)
 
   useEffect(() => {
@@ -30,10 +31,13 @@ export function useTheme() {
 
   function setTheme(value: Theme) {
     changed.current = true
-    setCurrentTheme(value)
-    void preferences.setTheme(value).catch(() => undefined)
+    // The visible selection must survive a reload as soon as it changes.
+    void preferences.setTheme(value).then(() => {
+      setCurrentTheme(value)
+      setThemeError(false)
+    }).catch(() => setThemeError(true))
   }
 
-  return { theme, setTheme }
+  return { theme, setTheme, themeError }
 }
 

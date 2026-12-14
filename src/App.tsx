@@ -35,7 +35,7 @@ export function App() {
   const { page, sessionId } = useRoute()
   const today = dateKey(useCurrentDate())
   const { data, error } = useTrainingData(page, sessionId)
-  const { theme, setTheme } = useTheme()
+  const { theme, setTheme, themeError } = useTheme()
   const pwa = usePwa()
   const [selectedDate, setDate] = useState<string>()
   const [openRecord, setRecord] = useState<{ id: string; origin: Page }>()
@@ -129,6 +129,7 @@ export function App() {
   }
 
   return <Shell page={page} theme={theme} setTheme={setTheme} showUpdate={pwa.needRefresh} update={() => setModal({ type: 'version' })}>
+    {themeError && <p role="alert" className="form-error">主题未能保存，请重试。</p>}
     {error && <p role="alert" className="form-error">无法读取本地数据。{error}</p>}
     {!data && !error && <p className="muted" role="status">正在加载本地训练数据…</p>}
     {data && <>

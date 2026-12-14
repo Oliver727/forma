@@ -194,6 +194,6 @@ export const preferences = {
     return entry?.key === 'theme' ? entry.value : undefined
   },
   async setTheme(value: Theme) {
-    await db.preferences.put({ key: 'theme', value })
+    await db.transaction('rw', db.preferences, () => db.preferences.put({ key: 'theme', value }))
   },
 }
