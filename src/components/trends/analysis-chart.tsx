@@ -62,7 +62,7 @@ export function AnalysisChart({ title, description, points, range, series, unit,
       {series.length > 1 && <ul className="analysis-legend">{series.map((item, index) =>
         <li key={item.key}><i style={{ borderColor: palette[index], borderTopStyle: item.dashed ? 'dashed' : 'solid' }} />{item.label}</li>)}</ul>}
       <div className="chart-frame analysis-chart-frame" aria-hidden="true">
-        <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 700, height: 220 }}>
+        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <ComposedChart data={data} margin={{ top: 13, right: 13, bottom: 0, left: 0 }} accessibilityLayer={false}>
             <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray="4 5" />
             <XAxis type="number" dataKey="x" domain={domain} ticks={ticks} axisLine={false} tickLine={false}

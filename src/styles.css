@@ -699,7 +699,8 @@
 .analysis-pr .analysis-metrics { margin-top: 11px; }
 .analysis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; align-items: start; }
 .analysis-chart .panel-top { align-items: start; }
-.analysis-chart-frame { height: 228px; }
+/* Keep the previous frame inside the plot while ResizeObserver measures a narrower viewport. */
+.analysis-chart-frame { height: 228px; overflow: clip; }
 .analysis-chart .analysis-empty { min-height: 175px; }
 .analysis-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 14px; margin: 10px 0 -4px; color: var(--muted); font-size: 11px; }
 .analysis-legend li { display: flex; align-items: center; gap: 5px; }

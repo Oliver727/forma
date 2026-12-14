@@ -199,9 +199,16 @@ def run_analysis(playwright):
     page.get_by_role('button', name='应用日期范围').click()
     expect(page.get_by_text('2026-12-10 至 2026-12-13', exact=True)).to_be_visible()
     expect(page.get_by_role('region', name='坡度走实测数据').get_by_role('row')).to_have_count(2)
-    for width in [320, 390, 768, 1024]:
+    for width in [320, 390, 440, 768, 1024, 440]:
         page.set_viewport_size({'width': width, 'height': 850})
         overflow(page)
+        page.wait_for_function("""() => {
+            const frames = [...document.querySelectorAll('.analysis-chart-frame')];
+            return frames.length > 0 && frames.every(frame => {
+                const width = frame.querySelector('svg.recharts-surface')?.getBoundingClientRect().width;
+                return width > 0 && Math.abs(width - frame.clientWidth) <= 1;
+            });
+        }""", timeout=5000)
     assert not errors, errors
     browser.close()
     print('PASS analysis: inclusive date ranges, separate strength modes, PR and RIR, unilateral totals, phase feedback, time-weighted cardio and responsive data tables')
