@@ -1,0 +1,33 @@
+.week-heading { align-items: center; gap: 5px; }
+.week-heading .ui-button { border-radius: 22px; padding: 0 14px; font-size: 14px; }
+.week-heading .ui-button svg { color: var(--accent-strong); }
+.week-recommend { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); width: 100%; margin-top: 10px; padding-top: 6px; min-height: 48px; font-weight: 600; color: var(--accent-strong); font-size: 14px; }
+.week-recommend svg:last-child { margin-left: auto; }
+.week-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 14px; }
+.week-tools .segmented { display: grid; grid-template-columns: 1fr 1fr; border-radius: 16px; }
+.week-tools .segmented button { font-size: 14px; min-height: 44px; border-radius: 13px; }
+.week-tools .segmented button[aria-pressed="true"] { box-shadow: 0 2px 6px #0000000c; }
+.week-tools p, .week-tools small { display: block; color: var(--muted); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.week-tools p svg { display: inline; vertical-align: text-bottom; color: var(--accent-strong); }
+.week-period { display: flex; justify-content: space-between; align-items: center; text-align: center; }
+.week-period strong { font-size: 19px; letter-spacing: -.025em; }
+.week-period small { margin-top: 2px; }
+.week-summary, .week-diff { padding: 15px; background: var(--subtle); border-radius: 17px; overflow-wrap: anywhere; }
+.week-summary > strong, .week-summary > span { display: block; }
+.week-summary > span { font-size: 15px; margin: 4px 0; font-weight: 600; color: var(--accent-strong); }
+.week-summary label { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin-top: 12px; border-top: 1px solid var(--line); min-height: 48px; }
+.week-summary input { width: 19px; height: 19px; accent-color: var(--accent-strong); }
+.week-tools .field textarea { font: 16px/1.5 ui-monospace, monospace; min-height: 154px; }
+.week-file { display: flex; justify-content: center; align-items: center; gap: 8px; color: var(--accent-strong); background: var(--accent-soft); font-weight: 600; position: relative; min-height: 56px; border-radius: 16px; }
+.week-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.week-file:focus-within { outline: 2px solid var(--focus); }
+.week-diff h3 { font-size: 16px; }
+.week-diff > div { display: grid; grid-template-columns: auto 1fr; gap: 11px; padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.week-diff b { font-weight: 600; color: var(--accent-strong); }
+.week-diff del { display: block; color: var(--muted); margin-bottom: 3px; }
+.week-tools .form-error { color: var(--accent-strong); }
+@media (max-width: 360px) {
+  .week-heading h1 { font-size: 23px; }
+  .week-heading .ui-button { font-size: 13px; padding-inline: 9px; }
+  .week-period small { font-size: 11px; }
+}

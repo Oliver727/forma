@@ -87,7 +87,7 @@ button, .ui-button, .mobile-nav a { touch-action: manipulation; -webkit-tap-high
 .saved-flash { animation: fade-in .24s ease; }
 .mobile-nav a[aria-current="page"] svg { animation: nav-in .22s ease-out; }
 @keyframes nav-in { from { transform: translateY(2px) scale(.89); } }
-.set-more, .rest-options { display: none; }
+.set-more { display: none; }
 .set-entry { scroll-margin-top: 104px; }
 @media (min-width: 651px) and (max-width: 1070px) {
   .today-title { flex-direction: column; align-items: start; gap: 2px; }
@@ -228,7 +228,6 @@ button, .ui-button, .mobile-nav a { touch-action: manipulation; -webkit-tap-high
 /* Training in portrait. Keep the current set and its submit action together. */
 @media (max-width: 650px) {
   .session-page { position: relative; }
-  .next-set[data-first="true"] { display: none; }
   .session-exercise .panel-top > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; }
   .session-exercise .panel-top p { margin-top: 0; }
   .session-page .back-button { position: absolute; top: 0; left: 0; width: 44px; padding: 0; border-radius: 50%; background: var(--surface); color: var(--text); }
@@ -246,23 +245,6 @@ button, .ui-button, .mobile-nav a { touch-action: manipulation; -webkit-tap-high
   .session-toolbar > button { width: 44px; padding: 0; background: #ffffff18; color: white; border-color: transparent; }
   .session-cta .ui-button { padding-inline: 13px; gap: 4px; }
   .session-cta .ui-button:disabled { color: #d2d6df; opacity: 1; background: #393d46; }
-  .session-page .rest-timer { display: flex; gap: 7px; flex-wrap: wrap; border: none; padding: 5px 9px 5px 14px; margin: 9px 0; border-radius: 17px; }
-  .rest-timer .icon-heading { gap: 6px; }
-  .rest-timer .icon-heading p, .rest-timer[data-active="true"] .icon-heading h2 { display: none; }
-  .rest-timer .icon-heading h2 { font-size: 14px; }
-  .rest-timer .icon-well { background: none; color: var(--muted); width: 20px; }
-  .rest-timer .timer-number { color: var(--text); font-size: 18px; }
-  .rest-timer[data-active="true"] .timer-number { color: var(--accent-strong); font-size: 22px; }
-  .session-page .rest-timer[data-active="true"] { position: sticky; top: calc(env(safe-area-inset-top) + 5px); box-shadow: 0 3px 16px #15203118; }
-  .timer-controls { display: contents; }
-  .timer-controls .button-icon:first-child { margin-left: auto; }
-  .timer-controls .button-small { padding: 0 7px; }
-  .rest-options { display: inline-flex; }
-  .rest-timer[data-options="false"] form { display: none; }
-  .timer-controls form { flex-basis: 100%; gap: 10px; justify-content: end; align-items: center; padding: 0 6px 6px; }
-  .timer-controls .field { display: flex; align-items: center; width: auto; }
-  .timer-controls .field input { width: 82px; min-height: 44px; }
-  .next-set { min-height: 44px; margin: 4px 0; padding: 5px 6px; color: var(--accent-strong); background: transparent; }
   .session-list { margin-top: 5px; }
   .session-exercise { padding: 16px; }
   .session-exercise .panel-top h2 { font-size: 21px; }
@@ -330,5 +312,4 @@ button, .ui-button, .mobile-nav a { touch-action: manipulation; -webkit-tap-high
   .hero-inner { padding-inline: 16px; }
   .set-grid { grid-template-columns: minmax(0, 1fr); }
   .session-toolbar { flex-wrap: wrap; }
-  .timer-controls .button-icon:first-child { display: none; }
 }

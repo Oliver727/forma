@@ -1,7 +1,8 @@
 import { db } from './database'
 import { dateKey, fromDateKey } from './format'
 import { challengeTimerId, consumeStopwatch, setTimerId, updateSessionStopwatches } from './activity-timers'
-import { countdown, remainingMilliseconds } from './timekeeping'
+import { changeRest, pauseRest, resumeRest, startRest, type RestAction } from './timekeeping'
+import { restRound } from './rest-round'
 import {
   challengeLogSchema, challengeSchema, daySchema, movementSchema, planSchema, preferenceSchema, strengthSetSchema, walkSchema,
   type Challenge, type ChallengeLog, type Day, type Movement, type Plan, type PlanSnapshot,
@@ -115,27 +116,19 @@ function changeSession(id: string, change: (session: Session, now: number) => Se
 export function toggleSession(id: string) {
   return changeSession(id, async (session, now) => {
     if (session.status === 'completed') return session
-    if (session.status === 'paused') return { ...session, status: 'active', runningSince: now }
-    const rest = session.rest ? countdown(remainingMilliseconds(session.rest, now)) : null
+    if (session.status === 'paused') return {
+      ...session, status: 'active', runningSince: now,
+      rest: session.rest?.resumeWithSession ? resumeRest(session.rest, now) : session.rest,
+    }
+    const rest = pauseRest(session.rest, now, true)
     const sets = await db.strengthSets.where('sessionId').equals(id).primaryKeys()
     await updateSessionStopwatches(sets, 'freeze', now)
     return { ...session, status: 'paused', elapsedSeconds: sessionElapsed(session, now), runningSince: undefined, rest }
   })
 }
 
-export function setRest(id: string, action: 'pause' | 'resume' | 'skip' | 'set', seconds = 0) {
-  return changeSession(id, (session, now) => {
-    if (session.status === 'completed') return session
-    if (action === 'skip') return { ...session, rest: null }
-    if (action === 'set') {
-      const rest = seconds ? countdown(seconds * 1000, session.status === 'active' ? now + seconds * 1000 : undefined) : null
-      return { ...session, rest, restDefault: seconds }
-    }
-    const time = session.rest ? remainingMilliseconds(session.rest, now) : 0
-    if (!time) return { ...session, rest: null }
-    const deadline = action === 'resume' && session.status === 'active' ? now + time : undefined
-    return { ...session, rest: countdown(time, deadline) }
-  })
+export function setRest(id: string, action: RestAction) {
+  return changeSession(id, (session, now) => changeRest(session, action, now))
 }
 
 type SetValues = Pick<StrengthSet, 'reps' | 'seconds' | 'weightKg' | 'rir' | 'note'>
@@ -154,9 +147,15 @@ export async function saveSet(id: string, values: Partial<SetValues>, action: 'd
     const next = strengthSetSchema.parse({ ...set, ...values, ...timing, completedAt: action === 'complete' ? now : set.completedAt })
     await db.strengthSets.put(next)
     if (action === 'complete') {
-      const exercise = session.plan.exercises.find((item) => item.exercise.id === set.exerciseId)?.exercise
-      const duration = session.restDefault ?? exercise?.restSeconds ?? 90
-      await db.strengthSessions.put({ ...session, updatedAt: now, rest: duration ? countdown(duration * 1000, now + duration * 1000) : null })
+      const rows = await db.strengthSets.where('sessionId').equals(session.id).toArray()
+      const more = rows.some(row => row.completedAt === undefined)
+      const round = restRound(session, rows, next)
+      const duration = session.nextRestSeconds ?? session.restDefault ?? round.planSeconds
+      await db.strengthSessions.put({
+        ...session, updatedAt: now,
+        rest: more && round.complete ? startRest(duration, now, set.id) : null,
+        nextRestSeconds: more && !round.complete ? session.nextRestSeconds : undefined,
+      })
     }
   })
 }
@@ -185,6 +184,10 @@ export function deleteSet(id: string) {
     }
     await consumeStopwatch(setTimerId(id), Date.now())
     await db.strengthSets.delete(id)
+    if (session?.rest && (session.rest.sourceSetId === id || (set.completedAt === undefined &&
+      !await db.strengthSets.where('sessionId').equals(session.id).and(row => row.completedAt === undefined).first()))) {
+      await db.strengthSessions.put({ ...session, updatedAt: Date.now(), rest: null })
+    }
   })
 }
 

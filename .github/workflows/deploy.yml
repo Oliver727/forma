@@ -59,6 +59,8 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:4173/forma/ > /dev/null
           python tests/release.py
           python tests/e2e.py
+          python tests/rest.py
+          python tests/weekly.py
           python tests/analysis.py
           python tests/audit.py
           python tests/visual.py "$RUNNER_TEMP/forma-visual"

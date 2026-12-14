@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { strFromU8, unzipSync } from 'fflate'
 import { defaultChallenges, defaultPlans, defaultWalks } from '../src/data/defaults.ts'
-import { countdown, elapsedMilliseconds, elapsedSeconds, freezeStopwatch, remainingMilliseconds } from '../src/data/timekeeping.ts'
+import { changeRest, countdown, elapsedMilliseconds, elapsedSeconds, freezeStopwatch, pauseRest, remainingMilliseconds, resumeRest, startRest } from '../src/data/timekeeping.ts'
+import { restRound } from '../src/data/rest-round.ts'
 import { packWorkbook } from '../src/data/xlsx.ts'
 
 test('default plans match each weekday, movement, range, weight and side', () => {
@@ -44,6 +45,59 @@ test('default plans match each weekday, movement, range, weight and side', () =>
   assert.match(notes.find(({ movementId }) => movementId === 'single-leg-calf-raise').note, /台阶/)
   assert.match(notes.find(({ movementId }) => movementId === 'sliding-leg-curl').note, /双腿/)
   assert.match(notes.find(({ movementId }) => movementId === 'spaced-pull-up').note, /非力竭.*减少/)
+})
+
+test('rest rounds include actual sides and superset members in plan order', () => {
+  const session = { plan: { exercises: [
+    { exercise: { id: 'pair', superset: 'A', restSeconds: 45 } },
+    { exercise: { id: 'close', superset: 'A', restSeconds: 120 } },
+    { exercise: { id: 'other', superset: '', restSeconds: 60 } },
+  ] } }
+  const left = { id: '1', round: 1, exerciseId: 'pair', side: 'left', completedAt: 600 }
+  const right = { ...left, id: '2', side: 'right', completedAt: undefined }
+  const close = { ...left, id: '3', exerciseId: 'close', side: 'both', completedAt: 100 }
+  const other = { ...right, id: '4', exerciseId: 'other', side: 'both' }
+  const rows = [close, left, right, other, { ...right, id: '5', round: 2 }]
+  assert.equal(restRound(session, rows, left).complete, false)
+  right.completedAt = 900
+  assert.deepEqual(restRound(session, rows, right), { complete: true, planSeconds: 120, sameRound: true })
+  assert.equal(restRound(session, rows.slice(1), right).planSeconds, 45)
+  assert.equal(restRound(session, rows, other).planSeconds, 60)
+})
+
+test('rest targets match each built-in plan in order', () => {
+  const durations = {
+    'upper-a': [180, 120, 120, 75, 90, 90, 60],
+    'lower-a': [150, 150, 120, 75],
+    mobility: [0, 180],
+    'upper-b': [120, 120, 120, 75, 75, 120, 120, 60],
+    'lower-b': [150, 90, 90, 60],
+    recovery: [0],
+  }
+  for (const plan of defaultPlans) {
+    assert.deepEqual(plan.exercises.map(row => row.restSeconds), durations[plan.id])
+  }
+})
+
+test('rest adjustments retain fractions and pause intent and never leak past expiry', () => {
+  const rest = startRest(90, 1000, 'last')
+  assert.equal(remainingMilliseconds(rest, 800), 90000)
+  const frozen = pauseRest(rest, 1821, true)
+  assert.equal(frozen.resumeWithSession, true)
+  assert.equal(resumeRest(frozen, 5000).deadline, 94179)
+  const session = { status: 'active', rest: pauseRest(rest, 1821) }
+  assert.equal(pauseRest(session.rest, 2000, true).resumeWithSession, false)
+  const more = changeRest(session, { type: 'adjust', delta: 15 }, 3000)
+  assert.equal(more.rest.deadline, undefined)
+  assert.equal(more.rest.remainingMs, 104179)
+  const maxed = changeRest({ ...session, rest: startRest(3599, 0) }, { type: 'adjust', delta: 15 }, 0)
+  assert.equal(maxed.rest.remainingMs, 3600000)
+  const end = changeRest({ ...session, rest }, { type: 'adjust', delta: -15 }, 89000)
+  assert.equal(end.rest, null)
+  const setOnce = { type: 'set', scope: 'once', seconds: 0, current: true }
+  assert.throws(() => changeRest({ ...session, rest }, setOnce, 91001))
+  assert.equal(changeRest(session, setOnce, 2000).rest, null)
+  assert.equal(changeRest({ ...session, rest: null }, { ...setOnce, current: false }, 2000).nextRestSeconds, 0)
 })
 
 test('six default challenges and three walk targets', () => {

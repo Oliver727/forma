@@ -36,11 +36,13 @@ export function PlanDetail({ plan, date, canLog, rested, start, edit, close }: {
       </Button>}</>}>
     {plan.type === 'rest' && <p className="callout"><Check size={17} />恢复日没有必做训练，可休息、轻量活动或自行安排低强度有氧。</p>}
     {!!plan.exercises.length && <ol className="exercise-list">
-      {plan.exercises.map(({ exercise, movement }) => <li key={exercise.id}>
+      {plan.exercises.map(({ exercise, movement }, index) => <li key={exercise.id}>
         <span><strong>{movement.name}</strong><small>{movement.english}</small>
           {(exercise.note || movement.difficulty) && <small>{[exercise.note, movement.difficulty].filter(Boolean).join(' · ')}</small>}</span>
         <span>{exercise.sets} 组{exercise.unilateral ? '/侧' : ''} · {setTarget(exercise)}
-          <small>{exercise.weightKg ? exercise.weightKg + ' kg' : '自重'}{exercise.superset ? ' · 超级组 ' + exercise.superset : ''}</small></span>
+          <small>{exercise.weightKg ? exercise.weightKg + ' kg' : '自重'}{exercise.superset ? ' · 超级组 ' + exercise.superset : ''}</small>
+          <small>{exercise.superset && plan.exercises.slice(index + 1).some(item => item.exercise.superset === exercise.superset && item.exercise.sets >= exercise.sets)
+            ? '接下一动作' : exercise.restSeconds ? (exercise.superset || exercise.unilateral ? '轮间 ' : '组间 ') + exercise.restSeconds + ' 秒' : '不计时'}</small></span>
       </li>)}
     </ol>}
     <FormError error={error} />

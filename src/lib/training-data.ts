@@ -30,20 +30,28 @@ export function usePreviousPerformances(session: Session) {
   return results
 }
 
-export function useClock(active: boolean) {
+export function useClock(active: boolean, deadline?: number) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const update = () => setNow(Date.now())
-    const timer = window.setInterval(update, active ? 1000 : 30000)
+    let timer: number
+    const update = () => {
+      const current = Date.now()
+      setNow(current)
+      const left = deadline === undefined ? 0 : deadline - current
+      // Align ticks to whole remaining seconds, including the final deadline.
+      window.clearTimeout(timer)
+      timer = window.setTimeout(update, left > 0 ? (left % 1000 || 1000) : active ? 1000 : 30000)
+    }
+    update()
     document.addEventListener('visibilitychange', update)
     window.addEventListener('pageshow', update)
     window.addEventListener('focus', update)
     return () => {
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', update)
       window.removeEventListener('pageshow', update)
       window.removeEventListener('focus', update)
     }
-  }, [active])
+  }, [active, deadline])
   return now
 }

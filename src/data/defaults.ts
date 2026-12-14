@@ -32,8 +32,19 @@ const bridge = movement('single-leg-bridge', '单腿臀桥', 'Single-leg glute b
 const legCurl = movement('sliding-leg-curl', '滑动腿弯举', 'Sliding leg curl')
 const plank = movement('plank', '平板支撑', 'Plank')
 
+// Starting points for the built-in plans. Existing plans change only after preview.
+export const suggestedRest: ReadonlyMap<string, number> = new Map([
+  [pull, 180], [spacedPull, 180], [squat, 150], [split, 150], [rdl, 150],
+  [push, 120], [inclinePush, 120], [press, 120], [row, 120], [lunge, 120],
+  [closePush, 120], [hammer, 120], [bridge, 90], [legCurl, 90],
+  [curl, 90], [extension, 90], [lateral, 75], [lean, 75], [fly, 75], [calf, 75],
+  [crunch, 60], [plank, 60], [sidePlank, 60], [mobility, 0],
+])
+
+export const restPresets = [60, 75, 90, 120, 150, 180]
+
 function exercise(movementId: string, sets: number, min: number | null, max: number | null, options: Partial<Exercise> = {}): Exercise {
-  return { id: movementId, movementId, sets, unit: 'reps', min, max, weightKg: 0, restSeconds: 90, unilateral: false, superset: '', note: '', ...options }
+  return { id: movementId, movementId, sets, unit: 'reps', min, max, weightKg: 0, restSeconds: suggestedRest.get(movementId) ?? 90, unilateral: false, superset: '', note: '', ...options }
 }
 
 const activeMobility = [

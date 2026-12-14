@@ -1,4 +1,6 @@
-import { ArrowRight, CalendarDays, Dumbbell, HeartPulse, Layers3, Move, Pencil, Play } from 'lucide-react'
+import { ArrowLeftRight, ArrowRight, CalendarDays, Dumbbell, HeartPulse, Layers3, Move, Pencil, Play, Timer } from 'lucide-react'
+import { WeekDialog } from '@/components/week-dialog'
+import { suggestedRest } from '@/data/defaults'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { FormError } from '@/components/ui/fields'
@@ -31,6 +33,9 @@ export function Training({ data, today, active, todayPlanId, openSession, openPl
   const orderedPlans = [...data.plans].sort((a, b) => (a.days[0] || 7) - (b.days[0] || 7))
   const onStart = useAction()
   const [selectedDate, setDate] = useState<string>()
+  const [tool, setTool] = useState<'week' | 'rest'>()
+  const different = data.plans.some(plan => plan.exercises.some(row =>
+    suggestedRest.has(row.movementId) && suggestedRest.get(row.movementId) !== row.restSeconds))
   const weekToday = fromDateKey(today)
   const offset = (weekToday.getDay() + 6) % 7
   const dayLabels = Array.from({ length: 7 }, (_, index) => {
@@ -43,7 +48,10 @@ export function Training({ data, today, active, todayPlanId, openSession, openPl
 
   return (
     <div className="page-enter">
-      <div className="page-heading"><div><h1>训练计划<span className="heading-period">.</span></h1></div></div>
+      <div className="page-heading week-heading"><div><h1>训练计划<span className="heading-period">.</span></h1></div>
+        <Button variant="outline" onClick={() => setTool('week')}><ArrowLeftRight size={16} />GPT 周计划</Button>
+      </div>
+      {tool && <WeekDialog monday={dayLabels[0]!.key} data={data} suggest={tool === 'rest'} close={() => setTool(undefined)} />}
       <section className="panel training-week">
         <div className="panel-top"><div><h2>本周训练安排</h2><p>{dayLabels[0]?.key} 至 {dayLabels.at(-1)?.key}</p></div></div>
         <div className="plan-week-strip" role="group" aria-label="本周训练安排">
@@ -57,6 +65,7 @@ export function Training({ data, today, active, todayPlanId, openSession, openPl
         <div className="training-week-selection"><p><CalendarDays size={16} /><span>{date}</span> <strong>{selected?.name ?? '待安排'}</strong></p>
           {selected && <Button variant="outline" size="small" onClick={() => openPlan(selected, date)}>查看所选计划<ArrowRight size={16} /></Button>}
         </div>
+        {different && <button className="week-recommend" onClick={() => setTool('rest')}><Timer size={16} />查看建议休息时长<ArrowRight size={16} /></button>}
       </section>
       {active && <div className="panel resume-banner"><span className="icon-well"><Play size={18} /></span><div><strong>{active.plan.name} · 未完成会话</strong><p>{active.localDate} · {active.status === 'paused' ? '已暂停' : '训练中'}</p></div><Button onClick={() => openSession(active.id)}>继续训练<ArrowRight size={16} /></Button></div>}
       <FormError error={onStart.error} />

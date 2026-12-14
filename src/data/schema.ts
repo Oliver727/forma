@@ -12,7 +12,10 @@ export const fatigueSchema = z.enum(['easy', 'moderate', 'hard'])
 export const loadSchema = z.enum(['upper', 'lower', 'core'])
 export const unitSchema = z.enum(['reps', 'seconds', 'sides'])
 export const sideSchema = z.enum(['both', 'left', 'right'])
-export const timerSchema = z.strictObject({ deadline: stamp.optional(), remaining: amount, remainingMs: stamp.optional() })
+export const timerSchema = z.strictObject({
+  deadline: stamp.optional(), remaining: amount, remainingMs: stamp.optional(),
+  durationSeconds: amount.max(3600).optional(), resumeWithSession: z.boolean().optional(), sourceSetId: id.optional(),
+})
   .refine((timer) => (timer.deadline === undefined || timer.remaining > 0) &&
     (timer.remainingMs === undefined || Math.ceil(timer.remainingMs / 1000) === timer.remaining))
 
@@ -51,7 +54,7 @@ export const sessionSchema = z.strictObject({
   status: z.enum(['active', 'paused', 'completed']),
   startedAt: stamp, updatedAt: stamp, finishedAt: stamp.optional(),
   elapsedSeconds: z.number().nonnegative().max(315360000), runningSince: stamp.optional(),
-  rest: timerSchema.nullable(), restDefault: amount.max(3600).optional(),
+  rest: timerSchema.nullable(), restDefault: amount.max(3600).optional(), nextRestSeconds: amount.max(3600).optional(),
 }).refine((session) => session.planId === session.plan.id &&
   (session.status === 'active') === (session.runningSince !== undefined) &&
   (session.status === 'completed') === (session.finishedAt !== undefined))

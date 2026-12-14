@@ -1,12 +1,13 @@
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Minus, Minimize2, Pause, Play, Plus, SlidersHorizontal, Timer, Trash2 } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Copy, Minus, Pause, Play, Plus, Timer, Trash2 } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { RestTimer } from '@/components/rest-timer'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Field, FormError } from '@/components/ui/fields'
 import type { Data } from '@/data/database'
 import { changeStopwatch, setTimerId, timersFrom } from '@/data/activity-timers'
-import { clock, remaining, setTarget, sides } from '@/data/format'
-import { addSet, deleteSet, finishSession, removeSession, saveSet, sessionSeconds, setRest, toggleSession } from '@/data/records'
+import { clock, setTarget, sides } from '@/data/format'
+import { addSet, deleteSet, finishSession, removeSession, saveSet, sessionSeconds, toggleSession } from '@/data/records'
 import type { Exercise, Session, Stopwatch, StrengthSet } from '@/data/schema'
 import { elapsedSeconds } from '@/data/timekeeping'
 import { errorMessage, optionalNum, text, useAction } from '@/lib/forms'
@@ -28,7 +29,8 @@ function nextSet(session: Session, sets: StrengthSet[]) {
     const pending = sets.filter((set) => ids.includes(set.exerciseId) && set.completedAt === undefined)
       .sort((a, b) => a.round - b.round || ids.indexOf(a.exerciseId) - ids.indexOf(b.exerciseId) || a.side.localeCompare(b.side))
     const first = pending[0]
-    if (first) return { set: first, name: session.plan.exercises.find((item) => item.exercise.id === first.exerciseId)?.movement.name ?? '' }
+    const target = first && session.plan.exercises.find((item) => item.exercise.id === first.exerciseId)
+    if (target) return { set: first, name: target.movement.name, exercise: target.exercise }
   }
 }
 
@@ -175,12 +177,10 @@ export function SessionPage({ session, data, back, editPlan }: { session: Sessio
   const [confirm, setConfirm] = useState<{ setId?: string }>()
   const [ending, setEnding] = useState(false)
   const previousResults = usePreviousPerformances(session)
-  const [restOptions, setRestOptions] = useState(false)
-  const [compactRest, setCompactRest] = useState(false)
   const [recentlySaved, setRecentlySaved] = useState<string>()
   const lastScrolled = useRef<string | undefined>(undefined)
   const { run, error, pending } = useAction()
-  const now = useClock(session.status === 'active')
+  const now = useClock(session.status === 'active', session.rest?.deadline)
   const rows = data.sets.filter(({ sessionId }) => sessionId === session.id)
   const completedRows = rows.filter(({ completedAt }) => completedAt !== undefined)
   const recorded = completedRows.length
@@ -188,7 +188,6 @@ export function SessionPage({ session, data, back, editPlan }: { session: Sessio
   const next = !finished ? nextSet(session, rows) : undefined
   const nextId = next?.set.id
   const committed = completedRows.some(({ id }) => id === recentlySaved)
-  const restRemaining = session.rest ? remaining(session.rest, now) : 0
   const stopwatches = timersFrom(data.preferences)
   const sessionExercises = new Map(session.plan.exercises.map(({ exercise }) => [exercise.id, exercise]))
   const trainingVolume = completedRows.reduce((sum, row) => row.seconds && sessionExercises.get(row.exerciseId)?.unit === 'seconds'
@@ -246,29 +245,8 @@ export function SessionPage({ session, data, back, editPlan }: { session: Sessio
           <div><span>外加负重容量</span><strong>{trainingVolume.toLocaleString('zh-CN', { maximumFractionDigits: 1 })} <small>kg·次</small></strong></div>
         </div>
       </section>}
-      {!finished && compactRest && <Button variant="outline" className="rest-float" onClick={() => setCompactRest(false)} aria-label="展开组间休息计时器"><Timer size={17} /><span>组间休息</span><strong aria-label="剩余休息时间">{clock(restRemaining)}</strong></Button>}
-      {!finished && !compactRest && <section className="panel rest-timer" data-options={restOptions} data-active={restRemaining > 0} aria-label="组间休息">
-        <div className="icon-heading"><span className="icon-well"><Timer size={18} /></span><div><h2>组间休息</h2><p>{restRemaining ? session.rest?.deadline ? '计时中' : '计时已暂停' : '完成一组后开始计时'}</p></div></div>
-        <strong className="timer-number" aria-label="剩余休息时间">{clock(restRemaining)}</strong>
-        <div className="timer-controls">
-          <Button size="icon" variant="ghost" aria-label="最小化组间休息计时器" onClick={() => setCompactRest(true)}><Minimize2 size={16} /></Button>
-          {restRemaining > 0 && <><Button size="small" variant="outline" disabled={session.status === 'paused'} onClick={() => { void run(() => setRest(session.id, session.rest?.deadline ? 'pause' : 'resume')) }}>{session.rest?.deadline ? '暂停计时' : '继续计时'}</Button>
-            <Button size="small" variant="ghost" onClick={() => { void run(() => setRest(session.id, 'skip')) }}>跳过休息</Button></>}
-          <Button className="rest-options" variant="ghost" size="icon" aria-label="设置休息时长" aria-expanded={restOptions} onClick={() => setRestOptions(!restOptions)}><SlidersHorizontal size={18} /></Button>
-          <form onSubmit={(event) => {
-            event.preventDefault()
-            const seconds = optionalNum(new FormData(event.currentTarget), 'rest')
-            if (seconds !== undefined) void run(async () => { await setRest(session.id, 'set', seconds); setRestOptions(false) })
-          }}><Field label="休息秒数" name="rest" type="number" min={0} max={3600} required defaultValue={session.restDefault ?? 90} /><Button type="submit" size="small" variant="outline">应用时长</Button></form>
-        </div>
-      </section>}
+      {next && <RestTimer session={session} rows={rows} next={next} now={now} />}
       <FormError error={error} />
-      {next && <a className="next-set" data-first={!recorded && next.set.exerciseId === session.plan.exercises[0]?.exercise.id && next.set.round === 1} href={'#set-' + next.set.id} onClick={(event) => {
-        event.preventDefault()
-        const element = document.getElementById('set-' + next.set.id)
-        element?.scrollIntoView({ block: 'center' })
-        element?.querySelector<HTMLInputElement>('input:not([readonly]):not([disabled])')?.focus({ preventScroll: true })
-      }}>前往下一组：{next.name} · 第 {next.set.round} 组{next.set.side !== 'both' ? ' · ' + sides[next.set.side] : ''}<ArrowRight size={17} /></a>}
       <div className="session-list">
         {session.plan.exercises.map(({ exercise, movement }) => {
           const ownSets = rows.filter((item) => item.exerciseId === exercise.id).sort((a, b) => a.round - b.round || a.side.localeCompare(b.side))

@@ -3,6 +3,7 @@ import os
 import json
 import shutil
 import tempfile
+from datetime import timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -10,7 +11,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from e2e import CHANNEL, backup_dialog, download_backup, exercise, find_button, log_challenge, set_row, start, visit
+from e2e import CHANNEL, MONDAY, backup_dialog, download_backup, exercise, fill_set, find_button, log_challenge, set_row, start, visit
 from pwa_ready import wait_for_offline_worker
 
 
@@ -54,13 +55,17 @@ def update_test(previous: Path, previous_version: str):
                 page.goto(address + '#today')
                 start(page)
                 session_route = urlsplit(page.url).fragment
-                draft = set_row(exercise(page, '引体向上'), 1).get_by_label('实际次数', exact=True)
+                if previous_version == '0.5.2':
+                    fill_set(set_row(exercise(page, '引体向上'), 1), 1)
+                    page.clock.set_fixed_time(MONDAY + timedelta(seconds=31))
+                    expect(page.get_by_label('剩余休息时间')).to_have_text('01:00')
+                draft = set_row(exercise(page, '引体向上'), 2 if previous_version == '0.5.2' else 1).get_by_label('实际次数', exact=True)
                 draft.fill('2')
                 old_dialog = backup_dialog(page)
                 before = download_backup(page, old_dialog, root / 'previous.json')
                 assert len(before['data']['challengeLogs']) == 1
                 assert before['data']['sessions'][0]['status'] == 'active'
-                assert next(row['reps'] for row in before['data']['sets'] if 'reps' in row) == 2
+                assert next(row['reps'] for row in before['data']['sets'] if 'reps' in row and 'completedAt' not in row) == 2
                 before_version = page.evaluate("async () => (await indexedDB.databases()).find(item => item.name === 'forma').version")
                 page.keyboard.press('Escape')
                 page.goto(address + '#' + session_route)
@@ -70,7 +75,7 @@ def update_test(previous: Path, previous_version: str):
                 active['directory'] = current
                 page.evaluate('async () => { const registration = await navigator.serviceWorker.ready; await registration.update() }')
                 find_button(page, '更新应用').click(timeout=25000)
-                if previous_version in ('0.5.0', '0.5.1'):
+                if previous_version in ('0.5.0', '0.5.1', '0.5.2'):
                     find_button(page.get_by_role('dialog', name='版本与更新'), '保存会话并更新').click()
                 page.wait_for_function('navigator.serviceWorker.controller !== window.beforeUpdateWorker')
                 if previous_version == '0.3.0':
@@ -78,6 +83,8 @@ def update_test(previous: Path, previous_version: str):
                     page.reload()
                 expect(page.get_by_text(current_label, exact=True)).to_be_visible()
                 expect(draft).to_have_value('2')
+                if previous_version == '0.5.2':
+                    expect(page.get_by_label('剩余休息时间')).to_have_text('01:00')
                 assert urlsplit(page.url).fragment == session_route
                 assert not page.evaluate('async (path) => Boolean(await caches.match(path))', old_script)
                 after_version = page.evaluate("async () => (await indexedDB.databases()).find(item => item.name === 'forma').version")
@@ -125,4 +132,4 @@ def update_test(previous: Path, previous_version: str):
 
 
 if __name__ == '__main__':
-    update_test(Path(os.environ['FORMA_PREVIOUS_DIST']).resolve(), os.getenv('FORMA_PREVIOUS_VERSION', '0.5.1'))
+    update_test(Path(os.environ['FORMA_PREVIOUS_DIST']).resolve(), os.getenv('FORMA_PREVIOUS_VERSION', '0.5.2'))

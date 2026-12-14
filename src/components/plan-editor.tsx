@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Field, FormError } from '@/components/ui/fields'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
+import { restPresets, suggestedRest } from '@/data/defaults'
 import { loads, weekdays } from '@/data/format'
 import { newId, savePlan } from '@/data/records'
 import { snapshot } from '@/data/selectors'
@@ -15,7 +16,7 @@ const weekOrder = [1, 2, 3, 4, 5, 6, 0]
 function newRow(movement?: Movement): Row {
   const item = movement ?? { id: newId(), name: '', english: '', difficulty: '' }
   return { movement: item, exercise: { id: newId(), movementId: item.id, sets: 3, unit: 'reps',
-    min: 8, max: 12, weightKg: 0, restSeconds: 90, unilateral: false, superset: '', note: '' } }
+    min: 8, max: 12, weightKg: 0, restSeconds: suggestedRest.get(item.id) ?? 120, unilateral: false, superset: '', note: '' } }
 }
 
 export function PlanEditor({ plan, library, close }: { plan: Plan; library: Movement[]; close: () => void }) {
@@ -103,7 +104,11 @@ export function PlanEditor({ plan, library, close }: { plan: Plan; library: Move
                   <Field label="目标下限（可留空）" type="number" min={1} value={exercise.min ?? ''} onChange={(event) => updateExercise({ min: event.target.value ? Number(event.target.value) : null })} />
                   <Field label="目标上限（可留空）" type="number" min={1} value={exercise.max ?? ''} onChange={(event) => updateExercise({ max: event.target.value ? Number(event.target.value) : null })} />
                   <Field label="计划重量（kg）" type="number" min={0} max={1000} step="any" value={exercise.weightKg} onChange={(event) => updateExercise({ weightKg: Number(event.target.value) })} />
-                  <Field label="组间休息（秒）" type="number" min={0} max={3600} value={exercise.restSeconds} onChange={(event) => updateExercise({ restSeconds: Number(event.target.value) })} />
+                  <Field label="组间休息（秒）" type="number" inputMode="numeric" min={0} max={3600} value={exercise.restSeconds} onChange={(event) => updateExercise({ restSeconds: Number(event.target.value) })} />
+                  <div className="rest-presets span-all" role="group" aria-label="常用休息时长">{restPresets.map(seconds =>
+                    <Button key={seconds} type="button" variant="ghost" aria-pressed={exercise.restSeconds === seconds}
+                      onClick={() => updateExercise({ restSeconds: seconds })}>{seconds} 秒</Button>)}</div>
+                  {exercise.superset && <p className="field-hint span-all">同编号的动作完成一轮后，按该轮最后一个动作的秒数休息。</p>}
                   <Field label="超级组编号" value={exercise.superset} maxLength={32} placeholder="留空为普通组" onChange={(event) => updateExercise({ superset: event.target.value })} />
                   <Field label="动作难度 / 变式" value={movement.difficulty} maxLength={100} onChange={(event) => updateMovement({ difficulty: event.target.value })} />
                   <label className="field span-all"><span>动作备注</span><textarea value={exercise.note} maxLength={2000} onChange={(event) => updateExercise({ note: event.target.value })} /></label>

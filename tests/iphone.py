@@ -48,6 +48,11 @@ def phone_workflow(page):
     expect(ending).to_contain_text('还有 26 组未完成')
     find_button(ending, '继续训练').tap()
     expect(row.get_by_label('实际次数', exact=True)).to_have_value('2')
+    for control, expected in [('增加休息 15 秒', '03:15'), ('减少休息 15 秒', '03:00')]:
+        target = find_button(page, control)
+        reachable(page, target)
+        target.tap()
+        expect(page.get_by_label('剩余休息时间')).to_have_text(expected)
     find_button(page, '设置休息时长').tap()
     page.get_by_label('休息秒数').fill('45')
     find_button(page, '应用时长').tap()
